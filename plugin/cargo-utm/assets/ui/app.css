@@ -33,7 +33,7 @@
 .cargo-app .brand { display:flex; align-items:center; min-height:36px; width:100%; padding:0 5px; background:none; border:0; text-align:left; color:#fff }
 .cargo-app .brand-mark { display:none; place-items:center; flex:none; height:36px; width:36px; background:#fff; border-radius:6px; color:var(--black) }
 .cargo-app .brand-mark::before { content:""; width:25px; height:25px; background: url(brand-mark.svg) center/contain no-repeat }
-.cargo-app .brand-logo { display:block; width:100%; max-width:180px; height:auto; filter:brightness(0) invert(1) }
+.cargo-app .brand-label { font-weight:700 }
 .cargo-app .navigation { display:grid; gap:5px; margin-top:47px }
 .cargo-app .nav-item { display:flex; align-items:center; gap:12px; width:100%; min-height:44px; padding:0 12px; border:1px solid transparent; border-radius:6px; background:transparent; color:#bdbdbd; font-weight:520; text-align:left }
 .cargo-app .nav-item:hover { color:#fff; background:#202020 }
@@ -195,7 +195,7 @@
 .cargo-app .shell { grid-template-columns:69px minmax(0,1fr) }
 .cargo-app .sidebar { padding:20px 11px 13px }
 .cargo-app .brand { width:45px; justify-content:center; padding:0 }
-.cargo-app .brand-logo, .cargo-app .side-footer > span:last-child { display:none }
+.cargo-app .brand-label, .cargo-app .side-footer > span:last-child { display:none }
 .cargo-app .brand-mark { display:grid }
 .cargo-app .nav-item { width:46px; height:45px; padding:0; justify-content:center; font-size:0; gap:0 }
 .cargo-app .nav-item .icon { width:20px; height:20px }

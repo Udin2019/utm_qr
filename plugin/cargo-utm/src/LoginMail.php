@@ -26,7 +26,7 @@ final class LoginMail {
         $mailer->Timeout=15;
         $mailer->SMTPKeepAlive=false;
         $mailer->SMTPOptions=['ssl'=>['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false]];
-        $mailer->setFrom(Config::env('CARGO_SMTP_FROM'),'Каргономика · UTM и QR');
+        $mailer->setFrom(Config::env('CARGO_SMTP_FROM'),'Генератор UTM и QR');
     }
     public static function send(string $email,string $code): bool {
         if (!self::ready()) return false;

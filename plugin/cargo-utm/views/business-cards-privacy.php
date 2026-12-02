@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Политика обработки персональных данных · Каргономика</title>
+<title>Политика обработки персональных данных</title>
 </head>
 <body>
 <main>

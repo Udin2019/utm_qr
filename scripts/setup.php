@@ -39,7 +39,7 @@ try {
         require_once ABSPATH.'wp-admin/includes/upgrade.php';
         $password=getenv('CARGO_WP_ADMIN_PASSWORD');
         if (!$password || strlen($password)<16) throw new RuntimeException('Use WP password of at least 16 characters');
-        wp_install('Каргономика · UTM и QR',getenv('CARGO_WP_ADMIN_USER'),getenv('CARGO_WP_ADMIN_EMAIL'),false,'',$password,'ru_RU');
+        wp_install('Генератор UTM и QR',getenv('CARGO_WP_ADMIN_USER'),getenv('CARGO_WP_ADMIN_EMAIL'),false,'',$password,'ru_RU');
     }
     stage('activate-plugin');
     run(['plugin','activate','cargo-utm']);

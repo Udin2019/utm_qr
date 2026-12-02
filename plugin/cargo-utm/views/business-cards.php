@@ -19,7 +19,7 @@ $renderFields=static function(array $names) use ($fields): void {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title><?php echo $manager?'Обмен визиток':'Визитка'; ?> · Каргономика</title>
+<title><?php echo $manager?'Обмен визиток':'Визитка'; ?></title>
 <link rel="stylesheet" href="<?php echo $asset('app.css'); ?>">
 <link rel="stylesheet" href="<?php echo $asset('cards.css'); ?>">
 <script src="<?php echo $asset('cards.js'); ?>" defer></script>
@@ -30,7 +30,7 @@ $renderFields=static function(array $names) use ($fields): void {
 <?php if ($manager): ?>
 <div class="shell bc-shell">
 <aside class="sidebar bc-sidebar">
-    <a class="brand" href="<?php echo esc_url(home_url('/')); ?>"><img class="brand-logo" src="<?php echo $asset('cargonomica.svg'); ?>" alt="Каргономика" width="204" height="32"></a>
+    <a class="brand" href="<?php echo esc_url(home_url('/')); ?>"><span class="brand-label">UTM и QR</span></a>
     <nav class="navigation" aria-label="Главное меню">
         <a class="nav-item" href="<?php echo esc_url(home_url('/')); ?>">Генератор</a>
         <a class="nav-item" href="<?php echo esc_url(home_url('/?tab=registry')); ?>">Реестр</a>
@@ -41,7 +41,7 @@ $renderFields=static function(array $names) use ($fields): void {
     </nav>
 </aside>
 <div class="workspace">
-<header class="topbar bc-topbar"><a href="<?php echo esc_url(home_url('/')); ?>">Каргономика</a><a href="<?php echo esc_url(wp_logout_url(home_url('/'))); ?>">Выйти</a></header>
+<header class="topbar bc-topbar"><a href="<?php echo esc_url(home_url('/')); ?>">UTM и QR</a><a href="<?php echo esc_url(wp_logout_url(home_url('/'))); ?>">Выйти</a></header>
 <main class="main bc-main">
 <h1>Обмен визиток</h1>
 <nav class="bc-actions" aria-label="Разделы обмена">
@@ -95,7 +95,6 @@ $renderFields=static function(array $names) use ($fields): void {
 </div>
 <?php else: ?>
 <main class="bc-guest bc-panel">
-<img class="bc-logo" src="<?php echo $asset('cargonomica.svg'); ?>" alt="Каргономика" width="204" height="32">
 <?php if (!$card): ?>
     <h1>Визитка недоступна</h1>
     <p>Ссылка могла истечь или быть отключена. Попросите менеджера показать новый QR.</p>

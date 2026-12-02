@@ -4,7 +4,7 @@
     <meta charset="<?php echo esc_attr(get_bloginfo('charset')); ?>">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
-    <title>Генератор UTM и QR · Каргономика</title>
+    <title>Генератор UTM и QR</title>
     <?php wp_head(); ?>
 </head>
 <body class="cargo-standalone">

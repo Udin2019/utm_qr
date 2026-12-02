@@ -49,7 +49,7 @@ assert "api('issue'" in js and "api('preview'" in js and "api('registry'" in js
 assert 'idempotency_key: state.key' in js
 assert 'innerHTML' not in js, 'Record data must be inserted as text'
 assert 'Демонстрационные данные' not in html and '<small>демо</small>' not in html
-for name in ['cargonomica.svg', 'brand-mark.svg']:
+for name in ['brand-mark.svg']:
     tree = ET.parse(assets / name)
     assert all(el.tag.split('}')[-1] in {'svg', 'path'} for el in tree.iter())
 asset = json.loads((assets / 'brand-profile.json').read_text())

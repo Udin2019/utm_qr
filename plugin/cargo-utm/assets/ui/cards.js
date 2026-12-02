@@ -162,7 +162,6 @@
     function profile(data) {
       byId('bc-owner').textContent = data.profile?.full_name || 'Сначала заполните раздел «Моя визитка».';
       for (const [key, value] of Object.entries(data.profile || {})) profileForm.elements[key].value = value;
-      if (!data.profile) profileForm.elements.company.value = 'Каргономика';
       profileForm.elements.active.checked = data.active ?? true;
       byId('bc-permanent').hidden = !data.active;
       qr(byId('bc-permanent-qr'), data.active ? data : null);

@@ -8,7 +8,7 @@ use chillerlan\QRCode\Data\QRMatrix;
 $asset=json_decode(file_get_contents(__DIR__.'/../plugin/cargo-utm/assets/ui/brand-profile.json'),true,512,JSON_THROW_ON_ERROR);
 $json=json_encode($asset,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
 $brand=['asset_json'=>$json,'asset_hash'=>hash('sha256',$json),'approved'=>0,'color'=>'#20212b'];
-$urls=['https://go.cargo.test/r/123456789abc','https://go.cargo.test/r/abcdefabcdef','https://go.cargonomica.example/r/0123456789ab','https://'.str_repeat('a',60).'.example/r/abcdef123456'];
+$urls=['https://go.cargo.test/r/123456789abc','https://go.cargo.test/r/abcdefabcdef','https://go.generator.example/r/0123456789ab','https://'.str_repeat('a',60).'.example/r/abcdef123456'];
 foreach ($urls as $url) {
     $layout=Qr::centeredMatrix($url); $data=$layout['data']; $n=count($data); [$x,$y,$size]=$layout['window'];
     if (2*$x+$size!==$n || 2*$y+$size!==$n || $size>$n*0.23) throw new RuntimeException('Invalid centered window geometry');

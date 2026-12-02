@@ -1,5 +1,5 @@
 {
-  "name": "cargonomica/cargo-utm",
+  "name": "cargo/utm-qr",
   "description": "Internal UTM registry and branded QR for WordPress",
   "type": "wordpress-plugin",
   "license": "proprietary",

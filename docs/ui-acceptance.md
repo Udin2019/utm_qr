@@ -1,6 +1,6 @@
 # Приёмка интерфейса 0.2 из архива
 
-Основание: cargonomica-utm-qr-ui.zip и согласованный tmp/plans/ui-archive-adaptation.md. Исходный архив сохранён. Копия до изменений — tmp/pre-ui (без секретов/vendor). Новые файлы интерфейса: plugin/cargo-utm/views/workspace.php, assets/ui/app.css, assets/ui/app.js, src/Workspace.php, src/Tracking.php.
+Основание: исходный архив интерфейса и согласованный tmp/plans/ui-archive-adaptation.md. Исходный архив сохранён. Копия до изменений — tmp/pre-ui (без секретов/vendor). Новые файлы интерфейса: plugin/cargo-utm/views/workspace.php, assets/ui/app.css, assets/ui/app.js, src/Workspace.php, src/Tracking.php.
 
 ## Фактически проверено агентом
 

@@ -16,7 +16,7 @@
   const close = el('button', '×', 'icon-button'); close.type = 'button'; close.setAttribute('aria-label', 'Закрыть вход'); close.addEventListener('click', () => dialog.close());
   header.append(title, close);
   const form = el('form', undefined, 'dialog-body form-grid');
-  const note = el('p', 'Введите рабочую почту @cargonomica.com. Отправим шестизначный код. При первом входе учётная запись сотрудника создаётся автоматически.', 'full');
+  const note = el('p', 'Введите рабочий адрес электронной почты. Отправим шестизначный код. При первом входе учётная запись сотрудника создаётся автоматически.', 'full');
   const emailLabel = el('label', undefined, 'full'); const email = el('input'); email.type = 'email'; email.autocomplete = 'email'; email.required = true; email.maxLength = 254;
   emailLabel.append(el('span', 'Рабочая почта'), email);
   const codeLabel = el('label', undefined, 'full'); codeLabel.hidden = true;

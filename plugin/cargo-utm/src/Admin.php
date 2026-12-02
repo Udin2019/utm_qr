@@ -85,7 +85,7 @@ final class Admin {
     public function page(): void {
         $this->cap('cargo_view');
         if (!in_array($_GET['tab']??'',['settings','analytics','legacy'],true)) { (new Workspace())->render(); return; }
-        echo '<div class="wrap cargo-wrap"><h1>Каргономика · UTM и QR</h1>';
+        echo '<div class="wrap cargo-wrap"><h1>Генератор UTM и QR</h1>';
         if (!Config::production()) echo '<div class="notice notice-warning inline"><p><strong>Тестовый стенд.</strong> Ссылки и условные знаки не предназначены для рабочего тиража.</p></div>';
         echo '<nav class="nav-tab-wrapper">';
         foreach (['registry'=>'Реестр','new'=>'Создать','decode'=>'Расшифровка','analytics'=>'Переходы · UTC','settings'=>'Справочники'] as $tab=>$label) {

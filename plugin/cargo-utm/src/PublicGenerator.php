@@ -47,7 +47,7 @@ final class PublicGenerator {
         $units=$wpdb->get_results('SELECT id,unit_slug,name FROM '.$store->table('units').' WHERE active=1 ORDER BY id',ARRAY_A);
         // Public form choices only: no saved campaigns, placements, authors,
         // statistics, profile assets, audit, or authenticated download URLs.
-        $brands=[['id'=>'corporate','unit_id'=>null,'name'=>'Каргономика']];
+        $brands=[['id'=>'corporate','unit_id'=>null,'name'=>'Основной']];
         foreach ($units as $unit) $brands[]=['id'=>'unit-'.$unit['id'],'unit_id'=>$unit['id'],'name'=>$unit['name']];
         $presets=[];
         $rows=$wpdb->get_results('SELECT template_code,version,settings_json FROM '.$store->table('template_versions').' WHERE active=1 ORDER BY version DESC',ARRAY_A);

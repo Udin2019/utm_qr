@@ -8,9 +8,9 @@ final class EmailLogin {
         add_action('wp_ajax_cargo_email_login',[$this,'api']);
     }
     public static function email(mixed $value): string {
-        if (!is_string($value) || strlen($value)>254 || preg_match('/[\x00-\x20\x7f]/',$value)) throw new \InvalidArgumentException('Укажите рабочую почту @cargonomica.com.');
+        if (!is_string($value) || strlen($value)>254 || preg_match('/[\x00-\x20\x7f]/',$value)) throw new \InvalidArgumentException('Укажите рабочий адрес электронной почты.');
         $value=strtolower($value);
-        if (!filter_var($value,FILTER_VALIDATE_EMAIL) || substr(strrchr($value,'@')?:'',1)!=='cargonomica.com') throw new \InvalidArgumentException('Доступ разрешён только для почты @cargonomica.com.');
+        if (!filter_var($value,FILTER_VALIDATE_EMAIL) || substr(strrchr($value,'@')?:'',1)!=='cargonomica.com') throw new \InvalidArgumentException('Доступ разрешён только с корпоративной почты.');
         return $value;
     }
     private static function digest(string $value): string { return hash_hmac('sha256',$value,wp_salt('auth')); }

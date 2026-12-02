@@ -25,9 +25,9 @@
 
   <div class="shell">
     <aside class="sidebar" aria-label="Главное меню">
-      <a class="brand" id="generator-home" href="<?php echo esc_url(home_url('/')); ?>" aria-label="Каргономика — генератор на главной">
+      <a class="brand" id="generator-home" href="<?php echo esc_url(home_url('/')); ?>" aria-label="Генератор UTM и QR на главной">
         <span class="brand-mark" aria-hidden="true"></span>
-        <img class="brand-logo" src="<?php echo esc_url(plugins_url('assets/ui/cargonomica.svg', dirname(__DIR__).'/cargo-utm.php')); ?>" width="204" height="32" alt="">
+        <span class="brand-label">UTM и QR</span>
       </a>
       <nav class="navigation" aria-label="Разделы">
         <button type="button" class="nav-item is-active" data-view="generator" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-generator"/></svg>Генератор</button>

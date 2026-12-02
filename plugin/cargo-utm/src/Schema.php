@@ -103,7 +103,7 @@ final class Schema {
         $s->transaction(function() use ($wpdb,$s) {
             if ($wpdb->get_var('SELECT COUNT(*) FROM '.$s->table('units'))) return;
             $unitIds=[];
-            foreach (['cargo-fuel'=>'Карго.Топливо','cargo'=>'Каргономика'] as $slug=>$name) $unitIds[]=$s->insert('units',['unit_slug'=>$slug,'name'=>$name]);
+            foreach (['cargo-fuel'=>'Карго.Топливо','cargo'=>'Основное подразделение'] as $slug=>$name) $unitIds[]=$s->insert('units',['unit_slug'=>$slug,'name'=>$name]);
             $asset=json_encode(['viewBox'=>[0,0,100,100],'paths'=>['M10 10H90V30H30V70H90V90H10Z']],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE);
             foreach (array_merge([null],$unitIds) as $unit) $s->insert('brand_versions',['unit_id'=>$unit,'version'=>1,'name'=>'Условный тестовый знак','color'=>'#1265a8','asset_json'=>$asset,'asset_hash'=>hash('sha256',$asset),'approved'=>0,'active'=>1,'created_at'=>gmdate('Y-m-d H:i:s')]);
             foreach (Rules::TYPES as $code=>$label) $s->insert('template_versions',['template_code'=>$code,'version'=>1,'settings_json'=>wp_json_encode(['label'=>$label,'required'=>Rules::REQUIRED[$code],'visible'=>Rules::VISIBLE[$code]]),'created_at'=>gmdate('Y-m-d H:i:s')]);

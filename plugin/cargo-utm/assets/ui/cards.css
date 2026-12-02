@@ -5,7 +5,6 @@
 .bc-panel h1, .bc-panel h2, .bc-panel h3, .bc-panel p, .bc-panel ul { margin: 0; }
 .bc-panel a { color: #9de8dc; }
 .bc-guest { width: min(100% - 1rem, 42rem); margin: max(1rem, env(safe-area-inset-top)) auto max(1rem, env(safe-area-inset-bottom)); }
-.bc-logo { max-width: 100%; object-fit: contain; }
 .bc-root form { display: grid; gap: .85rem; max-width: 42rem; }
 .bc-root label { display: grid; gap: .28rem; }
 .bc-root input:not([type=checkbox]), .bc-root select { width: 100%; min-width: 0; min-height: 44px; padding: .5rem; font: inherit; font-size: 16px; color: #19232b; background: #fbfcfd; border: 1px solid #7b8e9a; border-radius: .4rem; color-scheme: light; }

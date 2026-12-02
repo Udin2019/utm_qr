@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name: Каргономика — UTM и QR
+ * Plugin Name: Генератор UTM и QR
  * Description: Корпоративные кампании, реестр размещений и брендированные QR.
  * Version: 0.2.0
  * Requires PHP: 8.3
