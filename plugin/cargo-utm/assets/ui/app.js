@@ -130,21 +130,24 @@
     Object.entries(tags).forEach(([key, value]) => { if (value) list.append(node('dt', key), node('dd', value)); }); return list;
   }
   function showLinks(result, saved = false) {
+    const guestQr = config.isGuest && result?.qrSvg;
     const output = $('utm-output'); output.replaceChildren();
     if (result) {
       output.append(node('code', result.url || result.target_url, 'url-output'), button('Копировать полную ссылку', () => copy(result.url || result.target_url)), tagGrid(result.tags));
       if (result.removed?.length) output.append(node('p', 'Будут заменены метки: ' + result.removed.join(', '), 'field-note'));
-      if (!saved && result.campaignIdPending) output.append(node('p', 'ID кампании и рабочий QR будут назначены после входа и сохранения.', 'field-note'));
-      if (!saved) output.append(node('p', state.mode === 'offline' ? 'Код 000000000000 — пример. Итоговые метки и рабочий QR появятся после сохранения.' : 'Предпросмотр. Для получения рабочего QR сохраните размещение.', 'field-note'));
+      if (guestQr) output.append(node('p', 'QR ведёт по полной UTM-ссылке. Размещение не добавлено в реестр, ID кампании не назначен.', 'field-note'));
+      else if (!saved) output.append(node('p', state.mode === 'offline' ? 'Код 000000000000 — пример. Он будет заменён при генерации QR.' : 'Предпросмотр UTM-ссылки.', 'field-note'));
     } else output.append(node('p', 'Метки появятся после заполнения обязательных полей.', 'result-meta'));
-    $('qr-image').hidden = !saved; $('qr-empty').hidden = saved;
-    if (saved) $('qr-image').src = result.downloads.preview; else $('qr-image').removeAttribute('src');
+    $('qr-image').hidden = !saved && !guestQr; $('qr-empty').hidden = Boolean(saved || guestQr);
+    if (guestQr) $('qr-image').src = qrImageUrl(guestQr);
+    else if (saved) $('qr-image').src = result.downloads.preview;
+    else $('qr-image').removeAttribute('src');
     const shortAvailable = Boolean(config.shortLinksEnabled && saved && result.short_url);
     $('short-url').hidden = !shortAvailable;
     $('short-url').value = shortAvailable ? result.short_url : '';
     $('copy-short').disabled = !shortAvailable;
     $('release-label').textContent = config.shortLinksEnabled ? (saved ? 'выпущена' : 'после сохранения') : 'временно недоступна';
-    for (const id of ['download-svg', 'download-png']) $(id).disabled = !saved;
+    for (const id of ['download-svg', 'download-png']) $(id).disabled = !saved && !guestQr;
     $('save-status').hidden = !saved;
   }
   function dirty() {
@@ -159,12 +162,19 @@
     }, 400);
   }
   async function save(event) {
-    event.preventDefault(); if (config.isGuest) { authenticate('generator'); return; } if (state.saving || !form.reportValidity()) return;
-    if (state.current) { notify('Это размещение уже сохранено'); return; }
-    const input = payload(); state.submitted = true; state.saving = true; ++state.previewSeq;
+    event.preventDefault();
+    if (state.saving || !form.reportValidity()) return;
+    if (state.current) { notify(config.isGuest ? 'QR уже сгенерирован' : 'Это размещение уже сохранено'); return; }
+    const input = payload(); state.submitted = true; state.saving = true; ++state.previewSeq; clearTimeout(state.previewTimer); error($('form-error'));
     const controls = [...form.querySelectorAll('input,select,button'), $('profile')]; const disabled = controls.map(el => el.disabled);
     controls.forEach(el => { el.disabled = true; });
-    try { const result = await api('issue', input); state.current = result; try { sessionStorage.removeItem(draftKey); } catch {} showLinks(result, true); notify('Размещение добавлено в реестр'); }
+    try {
+      const result = await api(config.isGuest ? 'qr' : 'issue', input);
+      state.current = result;
+      if (!config.isGuest) { try { sessionStorage.removeItem(draftKey); } catch {} }
+      showLinks(result, !config.isGuest);
+      notify(config.isGuest ? 'QR сгенерирован' : 'Размещение добавлено в реестр');
+    }
     catch (e) { error($('form-error'), e.message); }
     finally { state.saving = false; controls.forEach((el, i) => { el.disabled = disabled[i]; }); }
   }
@@ -192,7 +202,7 @@
     root.querySelectorAll('.nav-item[data-view]').forEach(el => { const on = el.dataset.view === view; el.classList.toggle('is-active', on); if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current'); });
     $('breadcrumb-current').textContent = names[view]; error($('workspace-error'));
     const heading = node('header', undefined, 'page-heading'); const title = node('h1', names[view]); title.id = 'demo-title'; title.tabIndex = -1;
-    heading.append(title, node('p', 'Демонстрационный режим · Все примеры вымышлены. Изменения, экспорт и выпуск QR доступны после входа.'));
+    heading.append(title, node('p', 'Демонстрационный режим · Все примеры вымышлены. Изменения, экспорт реестра и короткие ссылки доступны после входа.'));
     const card = node('div', undefined, 'card'); section.replaceChildren(heading, card);
     function table(headers, rows) {
       const wrap = node('div', undefined, 'table-wrap'); const el = node('table'); const head = node('thead'); const tr = node('tr');
@@ -251,6 +261,32 @@
   }
   function statusLabel(status) { return { active: 'Активно', archived: 'В архиве', revoked: 'Отозвано' }[status] || status; }
   function link(text, href) { const el = node('a', text, 'button outline'); el.href = href; return el; }
+  function qrImageUrl(svg) {
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+  async function downloadGuestQr(svg, format) {
+    let href = qrImageUrl(svg);
+    if (format === 'png') {
+      const size = Number($('png-size').value);
+      const image = new Image();
+      image.src = href;
+      await image.decode();
+      const canvas = node('canvas');
+      canvas.width = canvas.height = size;
+      const context = canvas.getContext('2d');
+      const pixels = 2 * Math.floor(size / image.naturalWidth / 2) * image.naturalWidth;
+      const padding = (size - pixels) / 2;
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, size, size);
+      context.imageSmoothingEnabled = false;
+      context.drawImage(image, padding, padding, pixels, pixels);
+      href = canvas.toDataURL('image/png');
+    }
+    const anchor = node('a');
+    anchor.href = href;
+    anchor.download = 'utm-qr.' + format;
+    anchor.click();
+  }
   function download(record, format) {
     const size = $('png-size').value; const key = format === 'svg' ? 'svg' : size === '2048' ? 'png' : 'png' + size;
     window.location.assign(record.downloads[key]);
@@ -336,6 +372,7 @@
     if (config.isGuest && !config.links.loginTarget) account.append(button('Войти', () => authenticate()));
     if (!config.isGuest) account.append(link('Выйти', config.links.logout));
     if (!config.isGuest || !config.links.loginTarget) root.querySelector('.topbar').append(account);
+    $('profile').closest('label').hidden = Boolean(config.isGuest);
     $('guest-campaign-fields').hidden = !config.isGuest;
     $('saved-campaign-field').hidden = Boolean(config.isGuest);
     $('campaign').disabled = Boolean(config.isGuest);
@@ -345,8 +382,10 @@
     $('guest-campaign-year').value = new Date().getFullYear();
     if (config.isGuest) {
       $('create-campaign').hidden = true;
-      $('save-placement').replaceChildren(document.createTextNode('Войти и получить QR'));
-      $('qr-empty').textContent = 'Рабочий QR появится после входа и сохранения';
+      $('save-placement').replaceChildren(document.createTextNode('Сгенерировать QR'));
+      $('qr-empty').textContent = 'QR появится после генерации';
+      $('qr-image').alt = 'QR для полной UTM-ссылки';
+      $('short-url').closest('.link-field').hidden = true;
     }
   }
   function draftValues(raw, fields) {
@@ -433,7 +472,15 @@
     $('profile').addEventListener('change', dirty);
     $('clear-form').addEventListener('click', () => { $('destination').value = ''; $('campaign').value = ''; $('place-slug').value = ''; $('guest-campaign-name').value = ''; $('guest-campaign-code').value = ''; state.details = {}; state.online = {}; state.restoredCampaign = null; try { sessionStorage.removeItem(draftKey); } catch {} renderFields(); dirty(); });
     $('copy-short').addEventListener('click', () => { if (config.shortLinksEnabled && state.current?.short_url) copy(state.current.short_url); });
-    ['svg', 'png'].forEach(format => $('download-' + format).addEventListener('click', () => { if (state.current) download(state.current, format); }));
+    ['svg', 'png'].forEach(format => $('download-' + format).addEventListener('click', async () => {
+      if (!state.current) return;
+      try {
+        if (config.isGuest) await downloadGuestQr(state.current.qrSvg, format);
+        else download(state.current, format);
+      } catch {
+        error($('form-error'), 'Не удалось скачать QR. Повторите попытку.');
+      }
+    }));
     $('png-size').addEventListener('change', () => { $('download-png').querySelector('.format-description').textContent = $('png-size').value + ' px'; });
     $('new-placement').addEventListener('click', guarded(() => setView('generator')));
     let timer; $('registry-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(guarded(() => { state.page = 1; return registry(); }), 300); });
@@ -451,7 +498,7 @@
     if (!config.isGuest && config.initialRecord) await openRecord(await api('record', { id: config.initialRecord }));
     if (!config.isGuest && config.duplicate && config.canCreate) await duplicate(await api('record', { id: config.duplicate }));
   }
-  // Block form submission until the authenticated catalog has loaded.
+  // Block form submission until the catalog has loaded.
   $('save-placement').disabled = true;
   init().then(() => { $('save-placement').disabled = !config.canCreate && !config.isGuest; }).catch(e => error($('workspace-error'), e.message));
 })();

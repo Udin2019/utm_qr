@@ -17,14 +17,14 @@ if (isset($argv[1])) {
     function nocache_headers(): void {}
     function show_admin_bar(bool $show): void { if ($show) throw new RuntimeException('Admin bar exposed'); }
     function wp_enqueue_style(mixed ...$args): void {}
-    function wp_enqueue_script(mixed ...$args): void {}
+    function wp_enqueue_script(string $handle,mixed ...$args): void { global $scripts; $scripts[]=$handle; }
     function plugins_url(string $path,string $base): string { return 'https://utmqr.kit-rb.com/wp-content/plugins/cargo-utm/'.$path; }
     function language_attributes(): void { echo 'lang="ru-RU"'; }
     function get_bloginfo(string $key): string { return 'UTF-8'; }
     function esc_attr(string $text): string { return htmlspecialchars($text,ENT_QUOTES); }
     function esc_url(string $text): string { return htmlspecialchars($text,ENT_QUOTES); }
     function wp_head(): void { echo '<meta name="robots" content="noindex,nofollow">'; }
-    function wp_footer(): void {}
+    function wp_footer(): void { global $scripts; echo '<!-- scripts:'.implode(',',$scripts??[]).' -->'; }
     function wp_create_nonce(string $action): string { return $action.'-nonce'; }
     function wp_logout_url(string $target): string { return 'https://utmqr.kit-rb.com/wp-login.php?action=logout&amp;redirect_to='.rawurlencode($target); }
     function wp_json_encode(mixed $value,int $flags=0): string { return json_encode($value,$flags|JSON_THROW_ON_ERROR); }
@@ -37,6 +37,9 @@ if (isset($argv[1])) {
         public function __construct(private bool $can) {}
         public function has_cap(string $cap): bool { return $this->can; }
     }
+    putenv('CARGO_EMAIL_LOGIN_ENABLED='.(!empty($case['emailReady'])?'1':'0'));
+    foreach (['CARGO_SMTP_HOST=smtp.example.com','CARGO_SMTP_PORT=587','CARGO_SMTP_SECURITY=tls','CARGO_SMTP_USER=test','CARGO_SMTP_PASSWORD=test-only','CARGO_SMTP_FROM=test@example.com'] as $setting) putenv($setting);
+    if (!empty($case['cards'])) $_GET['login']='business-cards';
     $policy=new SitePolicy();
     if (($case['op']??'entry')==='login') {
         echo json_encode(['url'=>$policy->afterLogin('original',$case['requested'],new WP_User($case['can']))]);
@@ -56,7 +59,9 @@ if ($policy->robotsTxt('Sitemap: old',true)!=="User-agent: *\nDisallow:\n") thro
 $target='https://utmqr.kit-rb.com/';
 $cases=[
     [['logged'=>false],['html'=>true,'guest'=>true]],
-    [['logged'=>true,'can'=>true],['html'=>true,'guest'=>false]],
+    [['emailReady'=>true,'cards'=>true],['html'=>true,'guest'=>true,'emailReady'=>true]],
+    [['cards'=>true],['html'=>true,'guest'=>true]],
+    [['logged'=>true,'can'=>true,'emailReady'=>true],['html'=>true,'guest'=>false]],
     [['logged'=>true,'can'=>false],['status'=>403]],
     [['front'=>false],['unchanged'=>true]],
     [['feed'=>true],['unchanged'=>true]],
@@ -75,8 +80,11 @@ foreach ($cases as [$case,$expected]) {
         preg_match('/<script type="application\/json" id="cargo-config">(.*?)<\/script>/s',$out,$matches);
         $config=json_decode($matches[1]??'',true,32,JSON_THROW_ON_ERROR);
         if ($config['isGuest']!==$expected['guest'] || str_contains($config['links']['logout'],'&amp;')) throw new RuntimeException('Guest config/logout');
+        $emailReady=$expected['emailReady']??false;
+        if (isset($config['emailLogin'])!==$emailReady || str_contains($out,'cargo-email-login')!==$emailReady) throw new RuntimeException('Email login script availability');
+        if (!empty($case['cards']) && (str_contains($out,'Войти с паролем')===$emailReady || str_contains($out,'id="cargo-card-login"')!==$emailReady)) throw new RuntimeException('Business card login controls');
         $action=$expected['guest']?'cargo_public_generator':'cargo_workspace';
         if ($config['nonce']!==$action.'-nonce' || ($expected['guest'] && !str_ends_with($config['endpoint'],'?action='.$action))) throw new RuntimeException('Endpoint isolation');
     } elseif ($code!==0 || json_decode($out,true)!==$expected) throw new RuntimeException('Entry policy: '.$out.' '.$error);
 }
-echo "PASS: site noindex headers/meta/robots and 11 entry/login/permission cases\n";
+echo "PASS: site noindex headers/meta/robots and entry/login/permission cases\n";

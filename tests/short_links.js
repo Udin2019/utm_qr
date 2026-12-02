@@ -9,7 +9,7 @@ const elements = {};
 for (const id of ['utm-output', 'qr-image', 'qr-empty', 'short-url', 'copy-short', 'release-label', 'download-svg', 'download-png', 'save-status']) {
   elements[id] = { replaceChildren() {}, append() {}, removeAttribute(name) { delete this[name]; } };
 }
-const ctx = { config: { shortLinksEnabled: false }, state: { mode: 'online' }, $: id => elements[id], node() {}, button() {}, tagGrid() {} };
+const ctx = { config: { shortLinksEnabled: false }, state: { mode: 'online' }, $: id => elements[id], node() {}, button() {}, tagGrid() {}, qrImageUrl: svg => 'data:image/svg+xml,' + svg };
 vm.createContext(ctx); vm.runInContext(source.slice(start, end), ctx);
 const record = { url: 'https://landing.example/', short_url: 'https://go.cargo.test/r/123456789abc', tags: {}, downloads: { preview: '/preview' } };
 ctx.showLinks(record, true);
@@ -23,4 +23,15 @@ assert.equal(elements['short-url'].value, record.short_url);
 ctx.showLinks(null);
 assert.equal(elements['copy-short'].disabled, true);
 assert.equal(elements['short-url'].value, '');
-console.log('PASS: disabled short-link control and hidden URL, explicit enable and reset');
+ctx.config.isGuest = true;
+ctx.showLinks({ url: record.url, tags: {}, qrSvg: '<svg/>' });
+assert.equal(elements['qr-image'].hidden, false);
+assert.equal(elements['qr-image'].src, 'data:image/svg+xml,<svg/>');
+assert.equal(elements['download-svg'].disabled, false);
+assert.equal(elements['download-png'].disabled, false);
+assert.equal(elements['copy-short'].disabled, true);
+assert.equal(elements['save-status'].hidden, true);
+ctx.showLinks(null);
+assert.equal(elements['qr-image'].hidden, true);
+assert.equal(elements['download-svg'].disabled, true);
+console.log('PASS: short-link controls, guest QR preview and downloads, reset');

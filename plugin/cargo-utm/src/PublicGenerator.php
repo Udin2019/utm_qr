@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace CargoUTM;
 
-/** Anonymous, read-only generator. Never issues codes or reads saved campaigns. */
+/** Anonymous, read-only generator. Creates direct QR images without storing placements. */
 final class PublicGenerator {
     public function boot(): void {
         add_action('wp_ajax_nopriv_cargo_public_generator',[$this,'api']);
@@ -26,7 +26,7 @@ final class PublicGenerator {
         if (!is_string($_POST['nonce']??null) || strlen($_POST['nonce'])>128) wp_send_json_error(['message'=>'Обновите страницу.'],403);
         check_ajax_referer('cargo_public_generator','nonce');
         $op=$_POST['op']??null;
-        if (!is_string($op) || !in_array($op,['bootstrap','preview'],true)) wp_send_json_error(['message'=>'Для этой операции войдите в сервис.'],403);
+        if (!is_string($op) || !in_array($op,['bootstrap','preview','qr'],true)) wp_send_json_error(['message'=>'Для этой операции войдите в сервис.'],403);
         $payload=$_POST['payload']??'{}';
         if (!is_string($payload)) wp_send_json_error(['message'=>'Некорректная форма.'],400);
         if (strlen($payload)>PublicInput::MAX_JSON_BYTES) wp_send_json_error(['message'=>'Слишком большая форма.'],413);
@@ -34,12 +34,12 @@ final class PublicGenerator {
             $object=json_decode(wp_unslash($payload),false,16,JSON_THROW_ON_ERROR);
             if (!$object instanceof \stdClass) throw new \InvalidArgumentException('Форма должна быть объектом.');
             if ($op==='bootstrap' && get_object_vars($object)!==[]) throw new \InvalidArgumentException('Каталог не принимает поля формы.');
-            wp_send_json_success($op==='bootstrap'?$this->catalog():$this->preview(PublicInput::preview($object)));
+            wp_send_json_success($op==='bootstrap'?$this->catalog():$this->preview(PublicInput::preview($object),$op==='qr'));
         } catch (\JsonException|\InvalidArgumentException $e) {
             wp_send_json_error(['message'=>$e instanceof \JsonException?'Некорректный JSON формы.':$e->getMessage()],400);
         } catch (\Throwable $e) {
-            error_log('cargo_public_preview failed');
-            wp_send_json_error(['message'=>'Предпросмотр временно недоступен.'],503);
+            error_log('cargo_public_generator failed');
+            wp_send_json_error(['message'=>'Генератор временно недоступен.'],503);
         }
     }
     public function catalog(): array {
@@ -59,7 +59,7 @@ final class PublicGenerator {
         }
         return ['units'=>$units,'campaigns'=>[],'brands'=>$brands,'presets'=>$presets,'types'=>Rules::TYPES,'visible'=>Rules::VISIBLE,'required'=>Rules::REQUIRED,'labels'=>Rules::LABELS,'allowedHosts'=>explode(',',Config::env('CARGO_ALLOWED_HOSTS','fuel.cargo.example'))];
     }
-    public function preview(array $in): array {
+    public function preview(array $in, bool $generateQr=false): array {
         $catalog=$this->catalog(); $unit=null;
         foreach ($catalog['units'] as $candidate) if ((int)$candidate['id']===(int)($in['unit_id']??0)) $unit=$candidate;
         if (!$unit) throw new \InvalidArgumentException('Выберите бизнес-юнит.');
@@ -67,7 +67,8 @@ final class PublicGenerator {
         if ($name==='' || mb_strlen($name)>200 || $year<2000 || $year>2100) throw new \InvalidArgumentException('Укажите название и год кампании.');
         $campaign=['utm_campaign'=>Rules::campaignCode((string)($in['campaign_code']??''),$unit['unit_slug'],$year,$name),'utm_id'=>''];
         $type=(string)($in['type']??'online'); $details=Rules::details($type,$in['details']??[]);
-        $utm=Rules::utm($campaign,$type,$in,$details,'000000000000');
+        $code=$generateQr && $type!=='online'?bin2hex(random_bytes(6)):'000000000000';
+        $utm=Rules::utm($campaign,$type,$in,$details,$code);
         $preset=null;
         if (!empty($in['preset'])) {
             $preset=$catalog['presets'][(string)$in['preset']]??null;
@@ -75,6 +76,8 @@ final class PublicGenerator {
         }
         $tracking=Tracking::fromInput($in,$preset);
         $result=Config::builder()->build(trim((string)($in['url']??'')),$utm,$tracking);
-        return ['url'=>$result['url'],'removed'=>$result['removed'],'tags'=>$utm+$tracking,'provisional'=>true,'campaignIdPending'=>true];
+        $response=['url'=>$result['url'],'removed'=>$result['removed'],'tags'=>$utm+$tracking,'provisional'=>!$generateQr,'campaignIdPending'=>true];
+        if ($generateQr) $response['qrSvg']=Qr::plainSvg($result['url']);
+        return $response;
     }
 }

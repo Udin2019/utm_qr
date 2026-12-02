@@ -45,7 +45,7 @@ dynamic_ids = {'roistat-hint', 'export-hits', 'view-demo'}
 for used in re.findall(r"\$\('([^']+)'\)", js):
     assert used in static_ids | dynamic_ids or used.startswith('field-'), f'Missing HTML target: {used}'
 assert 'localStorage' not in js and 'buildQr' not in js and 'qrcodegen' not in js
-assert "api('issue'" in js and "api('preview'" in js and "api('registry'" in js
+assert "api(config.isGuest ? 'qr' : 'issue'" in js and "api('preview'" in js and "api('registry'" in js
 assert 'idempotency_key: state.key' in js
 assert 'innerHTML' not in js, 'Record data must be inserted as text'
 assert 'Демонстрационные данные' not in html and '<small>демо</small>' not in html

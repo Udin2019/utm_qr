@@ -46,11 +46,12 @@
         <span class="environment"><span aria-hidden="true"></span>Тестовый стенд</span>
         <?php if (isset($config['links']['loginTarget'])): ?>
           <div class="account-actions">
-            <button class="button primary" id="cargo-card-login" type="button">Войти для обмена визитками</button>
-            <?php if (!$config['emailLogin']['ready']): ?>
+            <?php if (isset($config['emailLogin'])): ?>
+              <button class="button primary" id="cargo-card-login" type="button">Войти для обмена визитками</button>
+              <noscript>Для входа по коду включите JavaScript.</noscript>
+            <?php else: ?>
               <a class="button outline" href="<?php echo esc_url(wp_login_url($config['links']['loginTarget'])); ?>">Войти с паролем</a>
             <?php endif; ?>
-            <noscript>Для входа по коду включите JavaScript.</noscript>
           </div>
         <?php endif; ?>
       </header>

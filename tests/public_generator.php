@@ -2,6 +2,7 @@
 declare(strict_types=1);
 // Execute the real public dispatcher. Any private-table access or write fails.
 if (isset($argv[1])) {
+    require __DIR__.'/../plugin/cargo-utm/vendor/autoload.php';
     $case=json_decode($argv[1],true,32,JSON_THROW_ON_ERROR);
     function wp_send_json_error(mixed $data,int $status=200): never { echo json_encode(['success'=>false,'status'=>$status,'data'=>$data]); exit; }
     function wp_send_json_success(mixed $data,int $status=200): never { echo json_encode(['success'=>true,'status'=>$status,'data'=>$data]); exit; }
@@ -35,6 +36,8 @@ if (isset($argv[1])) {
     $_POST=array_replace($_POST,$case['post']??[]);
     (new CargoUTM\PublicGenerator())->api(); exit(2);
 }
+require __DIR__.'/../plugin/cargo-utm/vendor/autoload.php';
+require __DIR__.'/../plugin/cargo-utm/src/Qr.php';
 $input=['unit_id'=>7,'campaign_name'=>'Выставка','campaign_year'=>2026,'type'=>'online','url'=>'https://fuel.cargo.example/cards?utm_source=old#form','utm_source'=>'yandex','utm_medium'=>'cpc'];
 $cases=[['label'=>'catalog','op'=>'bootstrap','status'=>200],['label'=>'preview','op'=>'preview','status'=>200,'input'=>$input],['label'=>'custom code and macros','op'=>'preview','status'=>200,'input'=>$input+['campaign_code'=>'banner_25','preset'=>'yandex','use_roistat'=>true,'roistat_value'=>'123']]];
 $conference=array_replace($input,['type'=>'conference','details'=>['event'=>'Конференция','event_date'=>'2027-05-10','city'=>'Москва','object_code'=>'hall-a']]);
@@ -75,6 +78,10 @@ $attackText='<img src=x onerror=alert(1)> " & O\'Reilly';
 $cases[]=['label'=>'special characters encoded','op'=>'preview','input'=>array_replace($input,['campaign_name'=>"O'Reilly & Партнёры",'utm_content'=>$attackText,'utm_term'=>"' OR 1=1 --"]),'status'=>200];
 $cases[]=['label'=>'offline details object','op'=>'preview','input'=>array_replace($input,['type'=>'outdoor','details'=>(object)['city'=>'Москва','object_code'=>'A12'],'place_slug'=>'street-banner']),'status'=>200];
 $cases[]=['label'=>'offline nested input','op'=>'preview','input'=>array_replace($input,['type'=>'outdoor','details'=>(object)['city'=>['x'],'object_code'=>'A12']]),'status'=>400];
+$cases[]=['label'=>'guest online QR','op'=>'qr','input'=>$input,'status'=>200];
+$cases[]=['label'=>'guest offline QR','op'=>'qr','input'=>$conference,'status'=>200];
+$cases[]=['label'=>'guest QR rejects foreign URL','op'=>'qr','input'=>array_replace($input,['url'=>'https://evil.example/']),'status'=>400];
+$cases[]=['label'=>'guest QR requires nonce','op'=>'qr','input'=>$input,'nonce'=>'bad','status'=>403];
 foreach ($cases as $case) {
     if (isset($case['input'])) $case['payload']=json_encode($case['input']);
     $p=proc_open([PHP_BINARY,__FILE__,json_encode($case,JSON_THROW_ON_ERROR)],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
@@ -87,7 +94,11 @@ foreach ($cases as $case) {
         if ($data['campaigns']!==[] || count($data['brands'])!==2 || $data['presets']['yandex']['version']!==2 || isset($data['presets']['yandex']['internal']) || isset($data['presets']['exhibition'])) throw new RuntimeException('Catalog filtering');
         foreach (['placements','audit','authors','downloads','hits'] as $key) if (isset($data[$key])) throw new RuntimeException('Private data exposed');
     } else {
-        if (!$data['provisional'] || !$data['campaignIdPending'] || $data['tags']['utm_id']!=='' || str_contains($data['url'],'utm_id=')) throw new RuntimeException('Permanent campaign ID exposed');
+        if ($data['provisional']!==($case['op']==='preview') || !$data['campaignIdPending'] || $data['tags']['utm_id']!=='' || str_contains($data['url'],'utm_id=')) throw new RuntimeException('Permanent campaign ID exposed');
+        if ($case['op']==='qr') {
+            if ($data['qrSvg']!==CargoUTM\Qr::plainSvg($data['url']) || isset($data['short_url']) || isset($data['downloads'])) throw new RuntimeException('Guest QR does not match the direct URL');
+            if ($case['label']==='guest offline QR' && (!preg_match('/-p-[0-9a-f]{12}$/D',$data['tags']['utm_content']) || str_ends_with($data['tags']['utm_content'],'-000000000000'))) throw new RuntimeException('Guest QR used a placeholder');
+        } elseif (isset($data['qrSvg'])) throw new RuntimeException('Preview unexpectedly generated a QR');
         if ($case['label']==='partner referral' && ($data['tags']['utm_source']!=='partner.ru' || $data['tags']['utm_medium']!=='referral')) throw new RuntimeException('Partner referral tags');
         if ($case['label']==='special characters encoded' && ($data['tags']['utm_content']!==$attackText || !str_contains($data['url'],'utm_content='.rawurlencode($attackText)) || str_contains($data['url'],'<img'))) throw new RuntimeException('Context encoding changed or unsafe');
         if ($data['removed']!==['utm_source']) throw new RuntimeException('Tracking replacement');

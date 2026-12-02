@@ -48,6 +48,13 @@ server {
         default_type text/plain;
         return 200 "User-agent: *\nDisallow:\n";
     }
+    location ~ ^/wp-content/plugins/cargo-utm/assets/[^/]+(?:/[^/]+)*\.(?:css|js)$ {
+        gzip on;
+        gzip_types text/css application/javascript text/javascript;
+        gzip_vary on;
+        expires 1d;
+        try_files $uri =404;
+    }
     location / { try_files $uri $uri/ /index.php?$args; }
     location ~ \.php$ {
         limit_req zone=cargo_preview burst=20 nodelay;
