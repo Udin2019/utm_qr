@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Генератор UTM и QR
  * Description: Корпоративные кампании, реестр размещений и брендированные QR.
- * Version: 0.2.0
+ * Version: 0.2.6
  * Requires PHP: 8.3
  */
 declare(strict_types=1);
@@ -23,6 +23,7 @@ add_action('plugins_loaded',static function(): void {
     (new CargoUTM\PublicGenerator())->boot();
     (new CargoUTM\EmailLogin())->boot();
     (new CargoUTM\VisitAnalytics())->boot();
+    if (CargoUTM\Config::localShortLinks()) (new CargoUTM\ShortLinks())->boot();
     (new CargoUTM\Admin())->boot();
 });
 if (defined('WP_CLI') && WP_CLI) {

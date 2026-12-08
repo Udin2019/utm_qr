@@ -60,9 +60,10 @@ final class Workspace {
         foreach ($templates as $row) {
             if (isset(Rules::TYPES[$row['template_code']]) || isset($presets[$row['template_code']])) continue;
             $settings=json_decode($row['settings_json'],true,512,JSON_THROW_ON_ERROR);
+            $settings['dynamic_utm']=Tracking::dynamicTemplate($row['template_code'],$settings);
             $presets[$row['template_code']]=$settings+['id'=>$row['id'],'version'=>$row['version']];
         }
-        return compact('units','campaigns','brands','presets')+['types'=>Rules::TYPES,'visible'=>Rules::VISIBLE,'required'=>Rules::REQUIRED,'labels'=>Rules::LABELS,'allowedHosts'=>explode(',',Config::env('CARGO_ALLOWED_HOSTS','fuel.cargo.example'))];
+        return compact('units','campaigns','brands','presets')+['types'=>Rules::TYPES,'visible'=>Rules::VISIBLE,'required'=>Rules::REQUIRED,'labels'=>Rules::LABELS,'allowedHosts'=>Config::allowedHosts()];
     }
     private function createCampaign(array $in): array {
         $id=$this->store->campaign($in); return ['campaign'=>$this->store->row('campaigns',$id)];

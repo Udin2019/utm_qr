@@ -20,6 +20,7 @@ $renderFields=static function(array $names) use ($fields): void {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title><?php echo $manager?'Обмен визиток':'Визитка'; ?></title>
+<?php require __DIR__.'/favicon.php'; ?>
 <link rel="stylesheet" href="<?php echo $asset('app.css'); ?>">
 <link rel="stylesheet" href="<?php echo $asset('cards.css'); ?>">
 <script src="<?php echo $asset('cards.js'); ?>" defer></script>

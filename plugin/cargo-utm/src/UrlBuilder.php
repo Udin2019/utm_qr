@@ -22,7 +22,7 @@ final class UrlBuilder {
         }
         return $host;
     }
-    public function build(string $input, array $utm, array $tracking=[]): array {
+    public function validateDestination(string $input): array {
         if (!mb_check_encoding($input, 'UTF-8') || preg_match('/[\x00-\x20\x7f\\\\]/', $input)
             || preg_match('/%(?![0-9a-f]{2})/i', $input)
             || preg_match('/[\x00-\x1f\x7f\\\\]/', rawurldecode($input))) {
@@ -37,6 +37,13 @@ final class UrlBuilder {
         if (!in_array($host, $this->allowed, true) || in_array($host, $this->blocked, true)) {
             throw new \InvalidArgumentException('Домен назначения не входит в разрешённый список.');
         }
+        return [$p,$host];
+    }
+
+    public function build(string $input, array $utm, array $tracking=[], array $dynamicUtm=[]): array {
+        $dynamicUtm=Tracking::dynamicTemplate('',['dynamic_utm'=>$dynamicUtm]);
+        $utm=$dynamicUtm+$utm;
+        [$p,$host]=$this->validateDestination($input);
         foreach (['utm_source','utm_medium','utm_campaign'] as $field) {
             if (trim((string)($utm[$field] ?? '')) === '') throw new \InvalidArgumentException('Обязательное поле: '.$field);
         }
@@ -56,7 +63,7 @@ final class UrlBuilder {
             }
         }
         foreach (self::FIELDS as $name) {
-            if (isset($utm[$name]) && (string)$utm[$name] !== '') $pairs[] = $name.'='.rawurlencode((string)$utm[$name]);
+            if (isset($utm[$name]) && (string)$utm[$name] !== '') $pairs[] = $name.'='.(isset($dynamicUtm[$name])?$dynamicUtm[$name]:rawurlencode((string)$utm[$name]));
         }
         foreach ($tracking as $name=>$value) $pairs[]=$name.'='.Tracking::encode($value);
         $url = 'https://'.$host.(isset($p['port']) ? ':443' : '').self::encodeRaw($p['path'] ?? '');

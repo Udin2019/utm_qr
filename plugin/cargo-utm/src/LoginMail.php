@@ -3,7 +3,13 @@ declare(strict_types=1);
 namespace CargoUTM;
 
 final class LoginMail {
+    private static function usesWordPressMail(): bool {
+        return (string)getenv('CARGO_EMAIL_LOGIN_ENABLED')===''
+            && function_exists('get_option') && (bool)get_option(Config::WORDPRESS_MAIL_OPTION,false);
+    }
+
     public static function ready(): bool {
+        if (self::usesWordPressMail()) return true;
         $host=Config::env('CARGO_SMTP_HOST');
         return Config::env('CARGO_EMAIL_LOGIN_ENABLED')==='1'
             && (bool)preg_match('/\A[a-zA-Z0-9.-]+\z/D',$host)
@@ -30,9 +36,10 @@ final class LoginMail {
     }
     public static function send(string $email,string $code): bool {
         if (!self::ready()) return false;
-        add_action('phpmailer_init',[self::class,'configure']);
+        $customSmtp=!self::usesWordPressMail();
+        if ($customSmtp) add_action('phpmailer_init',[self::class,'configure']);
         try {
             return wp_mail($email,'Код входа в Каргономику',"Ваш код входа: {$code}\n\nКод действует 10 минут и используется один раз.\nНе передавайте его другим людям. Если вы не запрашивали вход, проигнорируйте письмо.",['Content-Type: text/plain; charset=UTF-8']);
-        } finally { remove_action('phpmailer_init',[self::class,'configure']); }
+        } finally { if ($customSmtp) remove_action('phpmailer_init',[self::class,'configure']); }
     }
 }

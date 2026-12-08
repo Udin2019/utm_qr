@@ -23,26 +23,34 @@ if (isset($argv[1])) {
     function get_bloginfo(string $key): string { return 'UTF-8'; }
     function esc_attr(string $text): string { return htmlspecialchars($text,ENT_QUOTES); }
     function esc_url(string $text): string { return htmlspecialchars($text,ENT_QUOTES); }
-    function wp_head(): void { echo '<meta name="robots" content="noindex,nofollow">'; }
+    function remove_action(string $hook,string $callback,int $priority): void {
+        global $emojiRemoved;
+        if ([$hook,$callback,$priority]===['wp_head','print_emoji_detection_script',7]) $emojiRemoved=true;
+    }
+    function wp_head(): void {
+        global $emojiRemoved;
+        echo '<meta name="robots" content="noindex,nofollow">';
+        if (empty($emojiRemoved)) echo '<script id="wp-emoji-settings" type="application/json">{}</script>';
+    }
     function wp_footer(): void { global $scripts; echo '<!-- scripts:'.implode(',',$scripts??[]).' -->'; }
     function wp_create_nonce(string $action): string { return $action.'-nonce'; }
     function wp_logout_url(string $target): string { return 'https://utmqr.kit-rb.com/wp-login.php?action=logout&amp;redirect_to='.rawurlencode($target); }
     function wp_json_encode(mixed $value,int $flags=0): string { return json_encode($value,$flags|JSON_THROW_ON_ERROR); }
-    function admin_url(string $path): string { return 'https://utmqr.kit-rb.com/wp-admin/'.$path; }
+    function admin_url(string $path=''): string { return 'https://utmqr.kit-rb.com/wp-admin/'.$path; }
     function home_url(string $path): string { return 'https://utmqr.kit-rb.com'.$path; }
     function wp_login_url(string $target): string { return 'https://utmqr.kit-rb.com/wp-login.php?redirect_to='.rawurlencode($target); }
     function wp_safe_redirect(string $url,int $status): void { echo json_encode(['status'=>$status,'url'=>$url]); }
     function wp_die(string $message,string $title,array $options): never { echo json_encode(['status'=>$options['response']]); exit; }
     class WP_User {
-        public function __construct(private bool $can) {}
-        public function has_cap(string $cap): bool { return $this->can; }
+        public function __construct(private bool $can,private bool $admin) {}
+        public function has_cap(string $cap): bool { return $cap==='manage_options'?$this->admin:$this->can; }
     }
     putenv('CARGO_EMAIL_LOGIN_ENABLED='.(!empty($case['emailReady'])?'1':'0'));
     foreach (['CARGO_SMTP_HOST=smtp.example.com','CARGO_SMTP_PORT=587','CARGO_SMTP_SECURITY=tls','CARGO_SMTP_USER=test','CARGO_SMTP_PASSWORD=test-only','CARGO_SMTP_FROM=test@example.com'] as $setting) putenv($setting);
     if (!empty($case['cards'])) $_GET['login']='business-cards';
     $policy=new SitePolicy();
     if (($case['op']??'entry')==='login') {
-        echo json_encode(['url'=>$policy->afterLogin('original',$case['requested'],new WP_User($case['can']))]);
+        echo json_encode(['url'=>$policy->afterLogin('original',$case['requested'],new WP_User($case['can'],$case['admin']??false))]);
         exit;
     }
     $policy->entry(); echo json_encode(['unchanged'=>true]); exit;
@@ -67,6 +75,10 @@ $cases=[
     [['feed'=>true],['unchanged'=>true]],
     [['op'=>'login','requested'=>'','can'=>true],['url'=>$target]],
     [['op'=>'login','requested'=>'https://utm.cargo.test/wp-admin/','can'=>true],['url'=>$target]],
+    [['op'=>'login','requested'=>'','can'=>true,'admin'=>true],['url'=>$target.'wp-admin/']],
+    [['op'=>'login','requested'=>'https://utm.cargo.test/wp-admin/','can'=>true,'admin'=>true],['url'=>$target.'wp-admin/']],
+    [['op'=>'login','requested'=>'https://utm.cargo.test/wp-admin/admin.php?page=cargo-utm&view=7','can'=>true,'admin'=>true],['url'=>$target.'wp-admin/admin.php?page=cargo-utm&view=7']],
+    [['op'=>'login','requested'=>'https://utmqr.kit-rb.com/','can'=>true,'admin'=>true],['url'=>$target]],
     [['op'=>'login','requested'=>'https://utmqr.kit-rb.com/','can'=>true],['url'=>$target]],
     [['op'=>'login','requested'=>'','can'=>false],['url'=>'original']],
     [['op'=>'login','requested'=>'https://utmqr.kit-rb.com/wp-admin/admin.php?page=cargo-utm&view=7','can'=>true],['url'=>'original']],
@@ -80,6 +92,7 @@ foreach ($cases as [$case,$expected]) {
         preg_match('/<script type="application\/json" id="cargo-config">(.*?)<\/script>/s',$out,$matches);
         $config=json_decode($matches[1]??'',true,32,JSON_THROW_ON_ERROR);
         if ($config['isGuest']!==$expected['guest'] || str_contains($config['links']['logout'],'&amp;')) throw new RuntimeException('Guest config/logout');
+        if (str_contains($out,'id="wp-emoji-settings"')===$expected['guest']) throw new RuntimeException('Emoji loader scope');
         $emailReady=$expected['emailReady']??false;
         if (isset($config['emailLogin'])!==$emailReady || str_contains($out,'cargo-email-login')!==$emailReady) throw new RuntimeException('Email login script availability');
         if (!empty($case['cards']) && (str_contains($out,'Войти с паролем')===$emailReady || str_contains($out,'id="cargo-card-login"')!==$emailReady)) throw new RuntimeException('Business card login controls');

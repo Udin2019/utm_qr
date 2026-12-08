@@ -11,6 +11,31 @@ final class Tracking {
         'tg'=>['label'=>'Telegram Ads','source'=>'tg.ads','medium'=>'cpc','key'=>'roistat','default'=>'telegram_ads'],
         'newsletter'=>['label'=>'Рассылка','source'=>'newsletter','medium'=>'email'],
     ];
+    private const DYNAMIC_UTM = [
+        'yandex'=>['utm_campaign'=>'{campaign_id}','utm_content'=>'{ad_id}','utm_term'=>'{keyword}'],
+        'vk'=>['utm_campaign'=>'{{campaign_id}}','utm_content'=>'{{banner_id}}','utm_term'=>'{{search_phrase}}'],
+        'avito'=>['utm_medium'=>'{price_model}','utm_campaign'=>'{campaign_id}','utm_content'=>'{ad_id}','utm_term'=>'{adgroup_id}'],
+    ];
+
+    public static function dynamicTemplate(string $code, array $settings): array {
+        $tags=$settings['dynamic_utm']??self::DYNAMIC_UTM[$code]??[];
+        if (!is_array($tags)) throw new \InvalidArgumentException('Динамические UTM должны быть объектом.');
+        foreach ($tags as $field=>$value) {
+            if (!in_array($field,UrlBuilder::FIELDS,true) || $field==='utm_id' || !is_string($value)
+                || !preg_match('/^(?:\{[a-z0-9_.-]{1,64}\}|\{\{[a-z0-9_.-]{1,64}\}\})$/D',$value)) {
+                throw new \InvalidArgumentException('Некорректный динамический шаблон UTM.');
+            }
+        }
+        return $tags;
+    }
+
+    public static function dynamicFromInput(array $in, ?array $settings): array {
+        if (!in_array($in['use_dynamic_utm']??false,[true,1,'1'],true) || ($in['type']??'online')!=='online') return [];
+        $tags=$settings===null?[]:self::dynamicTemplate((string)($in['preset']??''),$settings);
+        if (!$tags) throw new \InvalidArgumentException('Выберите шаблон с динамическими UTM.');
+        return $tags;
+    }
+
     public static function fromInput(array $in,?array $preset=null): array {
         if (empty($in['use_roistat'])) return [];
         if (($in['type']??'online')!=='online') throw new \InvalidArgumentException('Roistat доступен для онлайн-кампаний.');
@@ -26,6 +51,7 @@ final class Tracking {
         return self::validate($tags);
     }
     public static function validatePreset(array $settings): void {
+        self::dynamicTemplate('',$settings);
         if (!isset($settings['template']) && !isset($settings['key']) && !isset($settings['default'])) return;
         $key=$settings['key']??'roistat';
         if (!in_array($key,['roistat','rs'],true)) throw new \InvalidArgumentException('Параметр пресета должен быть roistat или rs.');

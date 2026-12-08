@@ -21,7 +21,7 @@ final class PublicGenerator {
         $contentType=strtolower(trim(explode(';',$_SERVER['CONTENT_TYPE']??'application/x-www-form-urlencoded')[0]));
         if ($contentType!=='application/x-www-form-urlencoded') wp_send_json_error(['message'=>'Неподдерживаемый формат запроса.'],415);
         $origin=$_SERVER['HTTP_ORIGIN']??null;
-        $expectedOrigin=rtrim(Config::env('CARGO_PUBLIC_UTM_URL','https://'.Config::hosts()[0]),'/');
+        $expectedOrigin=Config::publicOrigin();
         if (($_SERVER['HTTP_SEC_FETCH_SITE']??'')==='cross-site' || ($origin!==null && $origin!==$expectedOrigin)) wp_send_json_error(['message'=>'Запрос с другого сайта запрещён.'],403);
         if (!is_string($_POST['nonce']??null) || strlen($_POST['nonce'])>128) wp_send_json_error(['message'=>'Обновите страницу.'],403);
         check_ajax_referer('cargo_public_generator','nonce');
@@ -55,9 +55,9 @@ final class PublicGenerator {
             $key=$row['template_code'];
             if (isset(Rules::TYPES[$key]) || isset($presets[$key])) continue;
             $settings=json_decode($row['settings_json'],true,512,JSON_THROW_ON_ERROR);
-            $presets[$key]=array_intersect_key($settings,array_flip(['label','source','medium','key','template','default']))+['version'=>(int)$row['version']];
+            $presets[$key]=array_intersect_key($settings,array_flip(['label','source','medium','key','template','default']))+['version'=>(int)$row['version'],'dynamic_utm'=>Tracking::dynamicTemplate($key,$settings)];
         }
-        return ['units'=>$units,'campaigns'=>[],'brands'=>$brands,'presets'=>$presets,'types'=>Rules::TYPES,'visible'=>Rules::VISIBLE,'required'=>Rules::REQUIRED,'labels'=>Rules::LABELS,'allowedHosts'=>explode(',',Config::env('CARGO_ALLOWED_HOSTS','fuel.cargo.example'))];
+        return ['units'=>$units,'campaigns'=>[],'brands'=>$brands,'presets'=>$presets,'types'=>Rules::TYPES,'visible'=>Rules::VISIBLE,'required'=>Rules::REQUIRED,'labels'=>Rules::LABELS,'allowedHosts'=>Config::allowedHosts()];
     }
     public function preview(array $in, bool $generateQr=false): array {
         $catalog=$this->catalog(); $unit=null;
@@ -68,16 +68,30 @@ final class PublicGenerator {
         $campaign=['utm_campaign'=>Rules::campaignCode((string)($in['campaign_code']??''),$unit['unit_slug'],$year,$name),'utm_id'=>''];
         $type=(string)($in['type']??'online'); $details=Rules::details($type,$in['details']??[]);
         $code=$generateQr && $type!=='online'?bin2hex(random_bytes(6)):'000000000000';
-        $utm=Rules::utm($campaign,$type,$in,$details,$code);
         $preset=null;
         if (!empty($in['preset'])) {
             $preset=$catalog['presets'][(string)$in['preset']]??null;
             if (!$preset) throw new \InvalidArgumentException('Пресет недоступен.');
         }
         $tracking=Tracking::fromInput($in,$preset);
-        $result=Config::builder()->build(trim((string)($in['url']??'')),$utm,$tracking);
+        $dynamic=Tracking::dynamicFromInput($in,$preset);
+        $utm=Rules::utm($campaign,$type,$in,$details,$code,$dynamic);
+        $result=Config::builder()->build(trim((string)($in['url']??'')),$utm,$tracking,$dynamic);
+        $utm=$dynamic+$utm;
         $response=['url'=>$result['url'],'removed'=>$result['removed'],'tags'=>$utm+$tracking,'provisional'=>!$generateQr,'campaignIdPending'=>true];
-        if ($generateQr) $response['qrSvg']=Qr::plainSvg($result['url']);
+        if ($generateQr) $response['qrSvg']=Qr::svg($result['url'],$this->brandForUnit((int)$unit['id']));
         return $response;
+    }
+
+    private function brandForUnit(int $unitId): array {
+        global $wpdb;
+        $table=(new Store())->table('brand_versions');
+        $approval=Config::production()?' AND approved=1':'';
+        $brand=$wpdb->get_row($wpdb->prepare(
+            "SELECT color,asset_json,asset_hash,approved FROM $table WHERE active=1 AND (unit_id=%d OR unit_id IS NULL)$approval ORDER BY unit_id DESC,id DESC LIMIT 1",
+            $unitId
+        ),ARRAY_A);
+        if (!$brand) throw new \InvalidArgumentException('Для выпуска QR нужен действующий профиль с логотипом.');
+        return $brand;
     }
 }

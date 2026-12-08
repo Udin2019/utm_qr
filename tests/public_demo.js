@@ -56,4 +56,60 @@ function descendants(el) { return [el, ...el.children.flatMap(descendants)]; }
   assert.throws(() => ctx.demoTags('not-a-url'));
   assert.equal(Object.keys(ctx.demoTags('https://example.com/')).length, 0);
   console.log('PASS: four guest demo views, repeat navigation, local UTM decoding and no server API calls');
+
+  const submit = new Element('button', 'Сгенерировать QR');
+  submit.id = 'save-placement';
+  submit.childNodes = [submit.textContent];
+  const formError = new Element('p');
+  formError.id = 'form-error';
+  const profile = new Element('select');
+  profile.id = 'profile';
+  profile.disabled = true;
+  const details = {};
+  const invalid = { validationMessage: 'Проверьте код места', closest: () => details };
+  let valid = false;
+  let respond;
+  let rendered;
+  Object.assign(ctx, {
+    form: {
+      querySelector: () => valid ? null : invalid,
+      reportValidity: () => valid,
+      querySelectorAll: () => [submit],
+    },
+    state: { previewSeq: 0 },
+    error(el, message = '') { el.textContent = message; },
+    clearTimeout,
+    payload: () => ({}),
+    api(op) {
+      assert.equal(op, 'qr');
+      return new Promise(resolve => { respond = resolve; });
+    },
+    showLinks(result) { rendered = result; },
+    notify() {},
+  });
+  const saveStart = source.indexOf('  async function save(');
+  vm.runInContext(source.slice(saveStart, source.indexOf('\n  }', saveStart) + 4), ctx);
+  const event = { preventDefault() {} };
+  await ctx.save(event);
+  assert.equal(details.open, true);
+  assert.equal(formError.textContent, invalid.validationMessage);
+  assert.equal(respond, undefined);
+  valid = true;
+  const failed = ctx.save(event);
+  assert.equal(submit.disabled, true);
+  assert.equal(submit.textContent, 'Генерируем QR…');
+  respond({});
+  await failed;
+  assert.match(formError.textContent, /не вернул QR/);
+  assert.equal(submit.disabled, undefined);
+  assert.equal(profile.disabled, true);
+  assert.deepEqual(submit.children, ['Сгенерировать QR']);
+  const retry = ctx.save(event);
+  const result = { qrSvg: '<svg/>' };
+  respond(result);
+  await retry;
+  assert.equal(rendered, result);
+  assert.equal(ctx.state.current, result);
+  assert.equal(formError.textContent, '');
+  console.log('PASS: guest QR validation, progress, missing SVG and successful retry');
 })().catch(error => { console.error(error); process.exitCode = 1; });

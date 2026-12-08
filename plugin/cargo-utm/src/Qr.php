@@ -98,7 +98,7 @@ final class Qr {
             }
             return ['data'=>$data,'version'=>$version]+$windows[$version];
         }
-        throw new \InvalidArgumentException('Не удалось разместить логотип строго по центру без перекрытия служебных модулей. Сократите короткий адрес.');
+        throw new \InvalidArgumentException('Не удалось разместить логотип по центру QR. Сократите ссылку или значения UTM-меток.');
     }
 
     public static function png(string $svg, int $size): string {

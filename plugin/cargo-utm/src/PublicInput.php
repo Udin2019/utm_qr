@@ -14,7 +14,7 @@ final class PublicInput {
     ];
     public static function preview(\stdClass $object): array {
         $in=get_object_vars($object);
-        $allowed=array_merge(array_keys(self::TEXT_LIMITS),['unit_id','campaign_id','campaign_year','use_roistat','details']);
+        $allowed=array_merge(array_keys(self::TEXT_LIMITS),['unit_id','campaign_id','campaign_year','use_roistat','use_dynamic_utm','details']);
         if (array_diff(array_keys($in),$allowed)) throw new \InvalidArgumentException('Форма содержит неизвестные поля.');
         foreach (self::TEXT_LIMITS as $key=>$max) {
             if (array_key_exists($key,$in)) $in[$key]=self::text($in[$key],$max);
@@ -23,7 +23,9 @@ final class PublicInput {
         $in['campaign_year']=self::integer($in['campaign_year']??null,2000,2100);
         if (array_key_exists('campaign_id',$in) && $in['campaign_id']!=='') $in['campaign_id']=self::integer($in['campaign_id'],1,PHP_INT_MAX);
         if (isset($in['url']) && strlen($in['url'])>2048) throw new \InvalidArgumentException('Слишком длинный URL.');
-        if (array_key_exists('use_roistat',$in)) $in['use_roistat']=self::flag($in['use_roistat']);
+        foreach (['use_roistat','use_dynamic_utm'] as $flag) {
+            if (array_key_exists($flag,$in)) $in[$flag]=self::flag($in[$flag]);
+        }
         $type=$in['type']??'online';
         if (!isset(Rules::TYPES[$type])) throw new \InvalidArgumentException('Неизвестный тип размещения.');
         $details=array_key_exists('details',$in)?$in['details']:new \stdClass();

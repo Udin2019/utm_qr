@@ -18,7 +18,7 @@ final class Admin {
                 wp_enqueue_script('cargo-workspace',plugins_url('assets/ui/app.js',$base),[], (string)filemtime(dirname(__DIR__).'/assets/ui/app.js'),true);
             } else {
                 wp_enqueue_style('cargo-utm',plugins_url('assets/admin.css',$base),[], '0.2.0');
-                wp_enqueue_script('cargo-utm',plugins_url('assets/admin.js',$base),[], '0.2.0',true);
+                wp_enqueue_script('cargo-utm',plugins_url('assets/admin.js',$base),[], (string)filemtime(dirname(__DIR__).'/assets/admin.js'),true);
             }
         });
         add_action('admin_post_cargo_utm',[$this,'post']);
@@ -29,8 +29,8 @@ final class Admin {
     private static function e(mixed $v): string { return esc_html((string)$v); }
     private function link(array $args=[]): string { return add_query_arg(['page'=>'cargo-utm']+$args,admin_url('admin.php')); }
     private function all(string $table): array { global $wpdb; return $wpdb->get_results('SELECT * FROM '.$this->store->table($table).' ORDER BY id DESC',ARRAY_A) ?: []; }
-    private function form(string $op): void {
-        echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';
+    private function form(string $op,bool $upload=false): void {
+        echo '<form method="post"'.($upload?' enctype="multipart/form-data"':'').' action="'.esc_url(admin_url('admin-post.php')).'">';
         wp_nonce_field('cargo_'.$op);
         echo '<input type="hidden" name="action" value="cargo_utm"><input type="hidden" name="op" value="'.esc_attr($op).'">';
     }
@@ -64,6 +64,41 @@ final class Admin {
                 $this->store->transaction(function() use ($slug,$name) { $id=$this->store->insert('units',['unit_slug'=>$slug,'name'=>$name]); $this->store->audit(null,'unit_create',[],['id'=>$id,'slug'=>$slug,'name'=>$name]); });
                 $redirect=$this->link(['tab'=>'settings']);
             } elseif ($op==='brand') { $this->brand($in); $redirect=$this->link(['tab'=>'settings']); }
+            elseif ($op==='catalog_export' || $op==='catalog_import') {
+                $this->cap('manage_options');
+                $transfer=new CatalogTransfer($this->store);
+                if ($op==='catalog_export') {
+                    $json=$transfer->export();
+                    nocache_headers();
+                    header('Content-Type: application/json; charset=UTF-8');
+                    header('Content-Disposition: attachment; filename="utmqr-catalog.json"');
+                    echo $json;
+                    exit;
+                }
+                $file=$_FILES['catalog']??[];
+                if (($file['error']??null)!==UPLOAD_ERR_OK || $file['size']>1_000_000 || !is_uploaded_file($file['tmp_name'])) {
+                    throw new \InvalidArgumentException('Загрузите JSON справочников размером до 1 МБ.');
+                }
+                $json=file_get_contents($file['tmp_name'],false,null,0,1_000_001);
+                if ($json===false) throw new \RuntimeException('Не удалось прочитать файл справочников.');
+                $transfer->import($json);
+                $redirect=$this->link(['tab'=>'settings','saved'=>1]);
+            }
+            elseif ($op==='installation') {
+                $this->cap('manage_options');
+                if (Config::env('CARGO_ALLOWED_HOSTS')==='') {
+                    if (!is_string($in['allowed_hosts']??null)) throw new \InvalidArgumentException('Укажите список доменов.');
+                    update_option(Config::ALLOWED_HOSTS_OPTION,Config::parseAllowedHosts($in['allowed_hosts']),false);
+                }
+                if ((string)getenv('CARGO_EMAIL_LOGIN_ENABLED')==='') {
+                    update_option(Config::WORDPRESS_MAIL_OPTION,($in['wordpress_mail']??'')==='1',false);
+                }
+                if (Config::standaloneShortLinks()) {
+                    update_option(Config::SHORT_LINKS_OPTION,($in['local_short_links']??'')==='1',false);
+                    update_option(Config::LINK_ANALYTICS_OPTION,($in['local_link_analytics']??'')==='1',false);
+                }
+                $redirect=$this->link(['tab'=>'settings','saved'=>1]);
+            }
             elseif ($op==='template') { $this->template($in); $redirect=$this->link(['tab'=>'settings']); }
             else throw new \InvalidArgumentException('Неизвестная операция.');
             wp_safe_redirect($redirect); exit;
@@ -86,7 +121,6 @@ final class Admin {
         $this->cap('cargo_view');
         if (!in_array($_GET['tab']??'',['settings','analytics','legacy'],true)) { (new Workspace())->render(); return; }
         echo '<div class="wrap cargo-wrap"><h1>Генератор UTM и QR</h1>';
-        if (!Config::production()) echo '<div class="notice notice-warning inline"><p><strong>Тестовый стенд.</strong> Ссылки и условные знаки не предназначены для рабочего тиража.</p></div>';
         echo '<nav class="nav-tab-wrapper">';
         foreach (['registry'=>'Реестр','new'=>'Создать','decode'=>'Расшифровка','analytics'=>'Переходы · UTC','settings'=>'Справочники'] as $tab=>$label) {
             if ($tab==='new' && !current_user_can('cargo_create') || $tab==='settings' && !current_user_can('cargo_manage')) continue;
@@ -122,11 +156,13 @@ final class Admin {
         $this->select('brand_id','Профиль бренда',$brands,$in['brand_id']??'',['id'=>'cargo-brand','data-units'=>wp_json_encode($brandUnits)]);
         echo '</div><div id="cargo-online"><h3>Онлайн-метки</h3>';
         $presets=[''=>'Вручную']; $presetData=[];
-        foreach ($this->all('template_versions') as $t) if ($t['active'] && !isset(Rules::TYPES[$t['template_code']])) { $data=json_decode($t['settings_json'],true); $presets[$t['template_code']]=$data['source'].' / '.$data['medium']; $presetData[$t['template_code']]=$data; }
-        $this->select('preset','Пресет канала',$presets,'',['id'=>'cargo-preset','data-presets'=>wp_json_encode($presetData)]);
+        foreach ($this->all('template_versions') as $t) if ($t['active'] && !isset(Rules::TYPES[$t['template_code']])) { $data=json_decode($t['settings_json'],true); $presets[$t['template_code']]=$data['source'].' / '.$data['medium']; $data['dynamic_utm']=Tracking::dynamicTemplate($t['template_code'],$data); $presetData[$t['template_code']]=$data; }
+        $this->select('preset','Пресет канала',$presets,$in['preset']??'',['id'=>'cargo-preset','data-presets'=>wp_json_encode($presetData)]);
         echo '<div class="cargo-grid">';
         foreach (['utm_source','utm_medium','utm_content','utm_term'] as $field) $this->input($field,$field,$in[$field]??'');
-        echo '</div></div><div id="cargo-offline"><h3>Параметры носителя</h3><p id="cargo-hint"></p><div class="cargo-grid">';
+        $dynamicChecked=in_array($in['use_dynamic_utm']??false,[true,1,'1'],true)?' checked':'';
+        echo '</div><label id="cargo-dynamic-option" hidden><input type="checkbox" name="use_dynamic_utm" value="1"'.$dynamicChecked.'> Динамические значения UTM</label><p id="cargo-dynamic-hint" hidden></p>';
+        echo '</div><div id="cargo-offline"><h3>Параметры носителя</h3><p id="cargo-hint"></p><div class="cargo-grid">';
         foreach (Rules::LABELS as $field=>$label) {
             echo '<div data-cargo-detail="'.esc_attr($field).'">';
             $this->input('details['.$field.']',$label,$in['details'][$field]??'',$field==='event_date'?'date':'text'); echo '</div>';
@@ -258,7 +294,7 @@ final class Admin {
     }
     private function visitsReport(): void {
         global $wpdb; $query=$this->visitsQuery();
-        echo '<h3>Визиты и посетители за выбранный период · UTC</h3><p>Визит — обращения к трекеру с перерывами менее 30 минут. Посетитель — браузер с cookie, а не отдельный человек. Без cookie fingerprint даёт отдельную оценку. Загрузка целевого сайта не подтверждается. События доступны за последние 180 дней; очистка выполняется пакетами.</p>';
+        echo '<h3>Визиты и посетители за выбранный период · UTC</h3><p>Визит — переходы с перерывами менее 30 минут. Посетитель — браузер с cookie, а не отдельный человек. Отчёт может содержать оценки без cookie из прежнего трекера. Загрузка целевого сайта не подтверждается. События доступны за последние 180 дней; очистка выполняется пакетами.</p>';
         $summary=$wpdb->get_row('SELECT '.VisitAnalytics::select().$query,ARRAY_A)?:[];
         echo '<dl>';
         foreach (VisitAnalytics::columns() as $key=>$label) echo '<dt>'.self::e($label).'</dt><dd>'.self::e((int)($summary[$key]??0)).'</dd>';
@@ -365,6 +401,45 @@ final class Admin {
         });
     }
     private function settings(): void {
+        if (current_user_can('manage_options')) {
+            $hostsManaged=Config::env('CARGO_ALLOWED_HOSTS')!=='';
+            $mailManaged=(string)getenv('CARGO_EMAIL_LOGIN_ENABLED')!=='';
+            $localLinks=Config::standaloneShortLinks();
+            echo '<h2>Настройки сайта</h2>';
+            if (!$hostsManaged || !$mailManaged || $localLinks) $this->form('installation');
+            if ($hostsManaged) {
+                echo '<p>Разрешённые домены заданы в окружении: '.self::e(implode(', ',Config::allowedHosts())).'</p>';
+            } else {
+                echo '<label class="cargo-field">Разрешённые домены назначения<textarea name="allowed_hosts" rows="4">'
+                    .esc_textarea(implode("\n",Config::allowedHosts())).'</textarea></label>';
+                echo '<p>Указывайте домены без протокола и пути, по одному на строку. Пустой список запрещает все назначения.</p>';
+            }
+            if ($mailManaged) {
+                echo '<p>Вход по почте управляется настройками окружения.</p>';
+            } else {
+                echo '<p><label><input type="checkbox" name="wordpress_mail" value="1" '
+                    .checked((bool)get_option(Config::WORDPRESS_MAIL_OPTION,false),true,false)
+                    .'> Отправлять коды входа через почту WordPress</label></p>';
+            }
+            if ($localLinks) {
+                echo '<p><label><input type="checkbox" name="local_short_links" value="1" '
+                    .checked(Config::localShortLinks(),true,false)
+                    .'> Включить короткие ссылки на этом сайте</label></p>';
+                echo '<p><label><input type="checkbox" name="local_link_analytics" value="1" '
+                    .checked((bool)get_option(Config::LINK_ANALYTICS_OPTION,false),true,false)
+                    .'> Считать визиты и посетителей по cookie на HTTPS</label></p>';
+                echo '<p>После включения проверьте переход по новой ссылке. Выключение остановит переходы по уже выпущенным здесь коротким ссылкам.</p>';
+            }
+            if (!$hostsManaged || !$mailManaged || $localLinks) echo '<p><button class="button button-primary">Сохранить настройки</button></p></form>';
+        }
+        if (current_user_can('manage_options')) {
+            echo '<h2>Перенос справочников</h2><p>В JSON входят бизнес-юниты, профили бренда, шаблоны, пресеты и разрешённые домены назначения.</p>';
+            $this->form('catalog_export');
+            echo '<p><button class="button">Скачать JSON справочников</button></p></form>';
+            $this->form('catalog_import',true);
+            echo '<label class="cargo-field">JSON справочников<input type="file" name="catalog" accept=".json,application/json" required></label>';
+            echo '<p>При конфликте записей импорт отменяется.</p><p><button class="button">Импортировать справочники</button></p></form>';
+        }
         echo '<h2>Справочники и версии</h2><p>Опубликованные версии сохраняются. Ранее выпущенные QR используют сохранённый SVG и прежние метки.</p><h3>Бизнес-юниты</h3><ul>';
         $units=['0'=>'Общий бренд']; foreach ($this->all('units') as $u) { $units[$u['id']]=$u['name']; echo '<li>'.self::e($u['name'].' · '.$u['unit_slug']).'</li>'; } echo '</ul>';
         $this->form('unit'); $this->input('name','Название'); $this->input('unit_slug','Неизменяемый код'); echo '<button class="button">Добавить юнит</button></form>';
@@ -375,6 +450,6 @@ final class Admin {
         echo '<h3>Шаблоны и онлайн-пресеты</h3>';
         foreach ($this->all('template_versions') as $t) echo '<details><summary>'.self::e($t['template_code'].' v'.$t['version'].' · '.($t['active']?'Действует':'История')).'</summary><pre>'.self::e($t['settings_json']).'</pre></details>';
         $this->form('template'); $this->input('template_code','Код шаблона / пресета');
-        echo '<label class="cargo-field">Настройки JSON<textarea name="settings_json" rows="5" required></textarea></label><p>Для онлайн-пресета: {"source":"yandex","medium":"cpc"}. Для носителей скопируйте текущую схему; изменение набора полей требует обновления версии правил в коде.</p><button class="button">Опубликовать редакцию</button></form>';
+        echo '<label class="cargo-field">Настройки JSON<textarea name="settings_json" rows="5" required></textarea></label><p>Для онлайн-пресета: {"source":"yandex","medium":"cpc"}. Для пользовательских макросов добавьте объект dynamic_utm с именами UTM-полей и параметрами площадки. Для носителей скопируйте текущую схему; изменение набора полей требует обновления версии правил в коде.</p><button class="button">Опубликовать редакцию</button></form>';
     }
 }

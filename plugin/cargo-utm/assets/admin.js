@@ -39,9 +39,24 @@
   form.addEventListener('input', event => { if (event.target.name.startsWith('details[')) update(); });
   type.addEventListener('change', () => { edited = false; update(); });
   const presets = document.querySelector('#cargo-preset');
+  const catalog = JSON.parse(presets.dataset.presets);
+  const dynamicOption = form.elements.use_dynamic_utm;
+  const dynamicHint = document.querySelector('#cargo-dynamic-hint');
+  function updateDynamic(reset = false) {
+    const tags = Object.entries(catalog[presets.value]?.dynamic_utm || {});
+    const available = type.value === 'online' && tags.length > 0;
+    dynamicOption.disabled = !available;
+    document.querySelector('#cargo-dynamic-option').hidden = !available;
+    if (reset) dynamicOption.checked = tags.length > 0;
+    dynamicHint.hidden = !available || !dynamicOption.checked;
+    dynamicHint.textContent = dynamicHint.hidden ? '' : tags.map(([field, macro]) => `${field}=${macro}`).join(' · ');
+  }
+  dynamicOption.addEventListener('change', () => updateDynamic());
+  type.addEventListener('change', () => updateDynamic());
   presets.addEventListener('change', () => {
-    const preset = JSON.parse(presets.dataset.presets)[presets.value];
+    const preset = catalog[presets.value];
     if (preset) { form.elements.utm_source.value = preset.source; form.elements.utm_medium.value = preset.medium; }
+    updateDynamic(true);
   });
   form.addEventListener('submit', event => {
     if (event.submitter?.hasAttribute('data-cargo-preview')) {
@@ -50,6 +65,7 @@
     }
   });
   update();
+  updateDynamic();
 })();
 (() => {
   const unit = document.querySelector('#cargo-unit');

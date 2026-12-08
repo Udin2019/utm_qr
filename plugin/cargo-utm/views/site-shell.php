@@ -6,6 +6,7 @@
     <meta name="color-scheme" content="light">
     <title>Генератор UTM и QR</title>
     <?php wp_head(); ?>
+    <?php require __DIR__.'/favicon.php'; ?>
 </head>
 <body class="cargo-standalone">
 <?php (new \CargoUTM\Workspace())->render($guest); ?>

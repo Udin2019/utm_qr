@@ -29,8 +29,8 @@ final class EmailLogin {
         $length=$_SERVER['CONTENT_LENGTH']??'';
         if (!is_string($length) || !ctype_digit($length) || strlen($length)>5 || (int)$length>4096) wp_send_json_error(['message'=>'Некорректный размер запроса.'],413);
         if (strtolower(trim(explode(';',$_SERVER['CONTENT_TYPE']??'')[0]))!=='application/x-www-form-urlencoded') wp_send_json_error(['message'=>'Неподдерживаемый формат.'],415);
-        $expected=rtrim(Config::env('CARGO_PUBLIC_UTM_URL','https://'.Config::hosts()[0]),'/');
-        if (($_SERVER['HTTP_ORIGIN']??'')!==$expected || ($_SERVER['HTTP_SEC_FETCH_SITE']??'')==='cross-site') wp_send_json_error(['message'=>'Запрос с другого сайта запрещён.'],403);
+        $expected=Config::publicOrigin();
+        if ($expected==='' || ($_SERVER['HTTP_ORIGIN']??'')!==$expected || ($_SERVER['HTTP_SEC_FETCH_SITE']??'')==='cross-site') wp_send_json_error(['message'=>'Запрос с другого сайта запрещён.'],403);
         if (!is_string($_POST['nonce']??null) || strlen($_POST['nonce'])>128) wp_send_json_error(['message'=>'Обновите страницу.'],403);
         check_ajax_referer('cargo_email_login','nonce');
         if (is_user_logged_in()) wp_send_json_error(['message'=>'Вы уже вошли. Обновите страницу.'],409);

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
-// Execute the real public dispatcher. Any private-table access or write fails.
+// Execute the real public dispatcher. Only explicit catalog and logo reads are allowed.
+$logoAsset='{"viewBox":[0,0,100,100],"paths":["M10 10H90V90H10Z"]}';
+$logoProfile=['color'=>'#1265a8','asset_json'=>$logoAsset,'asset_hash'=>hash('sha256',$logoAsset),'approved'=>1];
 if (isset($argv[1])) {
     require __DIR__.'/../plugin/cargo-utm/vendor/autoload.php';
     $case=json_decode($argv[1],true,32,JSON_THROW_ON_ERROR);
@@ -14,6 +16,17 @@ if (isset($argv[1])) {
     define('ARRAY_A','ARRAY_A');
     $wpdb=new class {
         public string $prefix='wp_';
+        public function prepare(string $sql,int $unit): string {
+            if ($unit!==7) throw new RuntimeException('Unexpected logo unit');
+            return str_replace('%d','7',$sql);
+        }
+        public function get_row(string $sql,mixed $mode): ?array {
+            global $case, $logoProfile;
+            $approval=empty($case['production'])?'':' AND approved=1';
+            $expected="SELECT color,asset_json,asset_hash,approved FROM wp_cargo_utm_brand_versions WHERE active=1 AND (unit_id=7 OR unit_id IS NULL)$approval ORDER BY unit_id DESC,id DESC LIMIT 1";
+            if ($sql!==$expected) throw new RuntimeException('Unexpected logo read');
+            return empty($case['missingLogo'])?$logoProfile:null;
+        }
         public function get_results(string $sql,mixed $mode): array {
             if ($sql==='SELECT id,unit_slug,name FROM wp_cargo_utm_units WHERE active=1 ORDER BY id') return [['id'=>'7','unit_slug'=>'cargo-fuel','name'=>'Топливо']];
             if ($sql==='SELECT template_code,version,settings_json FROM wp_cargo_utm_template_versions WHERE active=1 ORDER BY version DESC') return [
@@ -21,12 +34,15 @@ if (isset($argv[1])) {
                 ['template_code'=>'yandex','version'=>1,'settings_json'=>'{}'],
                 ['template_code'=>'exhibition','version'=>1,'settings_json'=>'{}'],
                 ['template_code'=>'partner_site','version'=>1,'settings_json'=>json_encode(CargoUTM\Tracking::PRESETS['partner_site'])],
+                ['template_code'=>'vk','version'=>1,'settings_json'=>json_encode(CargoUTM\Tracking::PRESETS['vk'])],
+                ['template_code'=>'avito','version'=>1,'settings_json'=>json_encode(CargoUTM\Tracking::PRESETS['avito'])],
             ];
             throw new RuntimeException('Unexpected database read');
         }
         public function __call(string $name,array $args): never { throw new RuntimeException('Forbidden database operation '.$name); }
     };
-    putenv('CARGO_ALLOWED_HOSTS=fuel.cargo.example');
+    putenv('CARGO_ALLOWED_HOSTS=fuel.cargo.example,fuel.cargonomica.com');
+    putenv('CARGO_ENV='.(empty($case['production'])?'staging':'production'));
     putenv('CARGO_PUBLIC_UTM_URL=https://utmqr.kit-rb.com');
     foreach ($case['server']??[] as $key=>$value) $_SERVER[$key]=$value;
     $_SERVER['REQUEST_METHOD']=$case['method']??'POST';
@@ -46,6 +62,17 @@ $cases[]=['label'=>'conference speaker','op'=>'preview','status'=>200,'input'=>a
 $cases[]=['label'=>'conference speaker too long','op'=>'preview','status'=>400,'input'=>array_replace($conference,['details'=>$conference['details']+['speaker'=>str_repeat('Я',251)]])];
 $cases[]=['label'=>'conference speaker wrong type','op'=>'preview','status'=>400,'input'=>array_replace($conference,['details'=>$conference['details']+['speaker'=>new stdClass()]])];
 $cases[]=['label'=>'partner referral','op'=>'preview','status'=>200,'input'=>array_replace($input,['preset'=>'partner_site','utm_source'=>'partner.ru','utm_medium'=>'referral'])];
+foreach ([
+    'yandex'=>['utm_campaign'=>'{campaign_id}','utm_content'=>'{ad_id}','utm_term'=>'{keyword}'],
+    'vk'=>['utm_campaign'=>'{{campaign_id}}','utm_content'=>'{{banner_id}}','utm_term'=>'{{search_phrase}}'],
+    'avito'=>['utm_medium'=>'{price_model}','utm_campaign'=>'{campaign_id}','utm_content'=>'{ad_id}','utm_term'=>'{adgroup_id}'],
+] as $preset=>$dynamic) {
+    $cases[]=['label'=>'dynamic '.$preset,'op'=>'preview','status'=>200,'input'=>$input+['preset'=>$preset,'use_dynamic_utm'=>true],'dynamic'=>$dynamic];
+}
+$cases[]=['label'=>'dynamic disabled','op'=>'preview','status'=>200,'input'=>$input+['preset'=>'yandex','use_dynamic_utm'=>false,'utm_content'=>'{ad_id}']];
+$cases[]=['label'=>'dynamic offline','op'=>'preview','status'=>200,'input'=>$conference+['preset'=>'yandex','use_dynamic_utm'=>true]];
+$cases[]=['label'=>'dynamic unsupported','op'=>'preview','status'=>400,'input'=>$input+['preset'=>'partner_site','use_dynamic_utm'=>true]];
+$cases[]=['label'=>'dynamic invalid flag','op'=>'preview','status'=>400,'input'=>$input+['preset'=>'yandex','use_dynamic_utm'=>[]]];
 foreach (['registry','record','decode','issue','campaign','change','slug','unknown'] as $op) $cases[]=['label'=>'private '.$op,'op'=>$op,'status'=>403];
 $cases[]=['label'=>'GET','op'=>'bootstrap','method'=>'GET','status'=>405];
 $cases[]=['label'=>'nonce','op'=>'bootstrap','nonce'=>'bad','status'=>403];
@@ -80,6 +107,8 @@ $cases[]=['label'=>'offline details object','op'=>'preview','input'=>array_repla
 $cases[]=['label'=>'offline nested input','op'=>'preview','input'=>array_replace($input,['type'=>'outdoor','details'=>(object)['city'=>['x'],'object_code'=>'A12']]),'status'=>400];
 $cases[]=['label'=>'guest online QR','op'=>'qr','input'=>$input,'status'=>200];
 $cases[]=['label'=>'guest offline QR','op'=>'qr','input'=>$conference,'status'=>200];
+$cases[]=['label'=>'guest production fuel QR','op'=>'qr','input'=>array_replace($input,['url'=>'https://fuel.cargonomica.com/?utm_source=old']),'production'=>true,'status'=>200];
+$cases[]=['label'=>'guest QR requires a logo','op'=>'qr','input'=>$input,'production'=>true,'missingLogo'=>true,'status'=>400];
 $cases[]=['label'=>'guest QR rejects foreign URL','op'=>'qr','input'=>array_replace($input,['url'=>'https://evil.example/']),'status'=>400];
 $cases[]=['label'=>'guest QR requires nonce','op'=>'qr','input'=>$input,'nonce'=>'bad','status'=>403];
 foreach ($cases as $case) {
@@ -96,11 +125,16 @@ foreach ($cases as $case) {
     } else {
         if ($data['provisional']!==($case['op']==='preview') || !$data['campaignIdPending'] || $data['tags']['utm_id']!=='' || str_contains($data['url'],'utm_id=')) throw new RuntimeException('Permanent campaign ID exposed');
         if ($case['op']==='qr') {
-            if ($data['qrSvg']!==CargoUTM\Qr::plainSvg($data['url']) || isset($data['short_url']) || isset($data['downloads'])) throw new RuntimeException('Guest QR does not match the direct URL');
+            if ($data['qrSvg']!==CargoUTM\Qr::svg($data['url'],$logoProfile) || !str_contains($data['qrSvg'],'data-role="logo-plate"') || isset($data['short_url']) || isset($data['downloads'])) throw new RuntimeException('Guest QR must brand the direct URL');
             if ($case['label']==='guest offline QR' && (!preg_match('/-p-[0-9a-f]{12}$/D',$data['tags']['utm_content']) || str_ends_with($data['tags']['utm_content'],'-000000000000'))) throw new RuntimeException('Guest QR used a placeholder');
         } elseif (isset($data['qrSvg'])) throw new RuntimeException('Preview unexpectedly generated a QR');
         if ($case['label']==='partner referral' && ($data['tags']['utm_source']!=='partner.ru' || $data['tags']['utm_medium']!=='referral')) throw new RuntimeException('Partner referral tags');
         if ($case['label']==='special characters encoded' && ($data['tags']['utm_content']!==$attackText || !str_contains($data['url'],'utm_content='.rawurlencode($attackText)) || str_contains($data['url'],'<img'))) throw new RuntimeException('Context encoding changed or unsafe');
+        foreach ($case['dynamic']??[] as $name=>$macro) {
+            if ($data['tags'][$name]!==$macro || !str_contains($data['url'],$name.'='.$macro)) throw new RuntimeException('Macro lost or encoded: '.$case['label']);
+        }
+        if ($case['label']==='dynamic disabled' && !str_contains($data['url'],'utm_content=%7Bad_id%7D')) throw new RuntimeException('Manual value was interpreted as a macro');
+        if ($case['label']==='dynamic offline' && (str_contains($data['url'],'{') || $data['tags']['utm_medium']!=='qr')) throw new RuntimeException('Offline UTM was replaced');
         if ($data['removed']!==['utm_source']) throw new RuntimeException('Tracking replacement');
         if ($case['label']==='custom code and macros' && ($data['tags']['utm_campaign']!=='banner_25' || !str_contains($data['url'],'roistat=direct123_{source_type}_{banner_id}_{keyword}'))) throw new RuntimeException('Custom code/macros');
     }

@@ -48,15 +48,24 @@ final class Store {
         if (!$template) throw new \InvalidArgumentException('Нет активного шаблона.');
         $schema=json_decode($template['settings_json'],true,512,JSON_THROW_ON_ERROR);
         if (($schema['required']??[])!==Rules::REQUIRED[$type] || ($schema['visible']??[])!==Rules::VISIBLE[$type]) throw new \RuntimeException('Шаблон несовместим с текущей версией правил.');
-        $utm=Rules::utm($campaign,$type,$in,$details,$code);
         $preset=null;
         if (!empty($in['preset'])) {
             $preset=$wpdb->get_row($wpdb->prepare('SELECT * FROM '.$this->table('template_versions').' WHERE template_code=%s AND active=1 ORDER BY version DESC LIMIT 1',(string)$in['preset']),ARRAY_A);
             if (!$preset || isset(Rules::TYPES[$preset['template_code']])) throw new \InvalidArgumentException('Пресет недоступен.');
         }
-        $tracking=Tracking::fromInput($in,$preset?json_decode($preset['settings_json'],true,512,JSON_THROW_ON_ERROR):null);
+        $settings=$preset?json_decode($preset['settings_json'],true,512,JSON_THROW_ON_ERROR):null;
+        $tracking=Tracking::fromInput($in,$settings);
+        $dynamic=Tracking::dynamicFromInput($in,$settings);
+        $utm=Rules::utm($campaign,$type,$in,$details,$code,$dynamic);
         $trackingSnapshot=['tags'=>$tracking,'preset_id'=>$preset?(int)$preset['id']:null,'preset_version'=>$preset?(int)$preset['version']:null];
-        $result=Config::builder()->build(trim((string)($in['url']??'')),$utm,$tracking);
+        if ($dynamic) {
+            $trackingSnapshot['dynamic_utm']=$dynamic;
+            $trackingSnapshot['preset_code']=$preset['template_code'];
+            $trackingSnapshot['manual_utm']=array_intersect_key($utm,$dynamic);
+            if ($tracking) $trackingSnapshot['roistat_input']=trim((string)$in['roistat_value']);
+            $utm=$dynamic+$utm;
+        }
+        $result=Config::builder()->build(trim((string)($in['url']??'')),$utm,$tracking,$dynamic);
         return compact('campaign','unit','type','details','template','utm','trackingSnapshot','result');
     }
     public function issue(array $in): int {
@@ -72,6 +81,7 @@ final class Store {
         if (!empty($in['use_roistat'])) {
             $canonical['tracking_input']=['enabled'=>true,'preset'=>(string)($in['preset']??''),'value'=>(string)($in['roistat_value']??'')];
         }
+        if ($canonical['type']==='online' && in_array($in['use_dynamic_utm']??false,[true,1,'1'],true)) $canonical['use_dynamic_utm']=true;
         $hash=hash('sha256',wp_json_encode($canonical));
         $find=fn()=>$wpdb->get_row($wpdb->prepare('SELECT id,request_hash FROM '.$this->table('placements').' WHERE author_id=%d AND idempotency_key=%s',$author,$key),ARRAY_A);
         $existing=$find();
@@ -83,7 +93,7 @@ final class Store {
                     $p=$this->prepare($in,$code);
                     $brand=$this->row('brand_versions',(int)($in['brand_id']??0));
                     if (!$brand || !$brand['active'] || ($brand['unit_id']!==null && (int)$brand['unit_id']!==(int)$p['unit']['id'])) throw new \InvalidArgumentException('Профиль бренда недоступен для бизнес-юнита.');
-                    $svg=Qr::svg(Config::short($code),$brand);
+                    $svg=Qr::svg(Config::placementQrUrl($code,$p['result']['url']),$brand);
                     $details=$p['details'];
                     $row=['campaign_id'=>$p['campaign']['id'],'unit_id'=>$p['unit']['id'],'type'=>$p['type'],'event'=>$details['event']??'','event_date'=>($details['event_date']??'')?:null,'city'=>$details['city']??'','object_code'=>$details['object_code']??'','details_json'=>wp_json_encode($details),'tracking_json'=>wp_json_encode($p['trackingSnapshot']),'original_url'=>trim($in['url']),'target_url'=>$p['result']['url'],'short_code'=>$code,'template_id'=>$p['template']['id'],'brand_id'=>$brand['id'],'rules_version'=>Rules::VERSION,'qr_svg'=>$svg,'qr_hash'=>hash('sha256',$svg),'status'=>'active','author_id'=>$author,'idempotency_key'=>$key,'request_hash'=>$hash,'created_at'=>gmdate('Y-m-d H:i:s')]+$p['utm'];
                     $id=$this->insert('placements',$row); $this->audit($id,'issue',[],array_diff_key($row,['qr_svg'=>true])); return $id;
@@ -108,7 +118,7 @@ final class Store {
                 if ($reason==='' || mb_strlen($reason)>1000) throw new \InvalidArgumentException('Укажите причину изменения назначения (до 1000 знаков).');
                 $new['original_url']=trim($in['url']);
                 $snapshot=json_decode($old['tracking_json']??'{}',true,512,JSON_THROW_ON_ERROR);
-                $new['target_url']=Config::builder()->build($new['original_url'],array_intersect_key($old,array_flip(UrlBuilder::FIELDS)),$snapshot['tags']??[])['url'];
+                $new['target_url']=Config::builder()->build($new['original_url'],array_intersect_key($old,array_flip(UrlBuilder::FIELDS)),$snapshot['tags']??[],$snapshot['dynamic_utm']??[])['url'];
             }
             if (!$new) return;
             if ($wpdb->update($this->table('placements'),$new,['id'=>$id])===false) throw new \RuntimeException('Не удалось обновить запись.');

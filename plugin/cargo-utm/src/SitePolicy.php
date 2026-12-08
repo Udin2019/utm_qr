@@ -36,7 +36,10 @@ final class SitePolicy {
         nocache_headers();
         $guest=!is_user_logged_in();
         if (!$guest && !current_user_can('cargo_view')) wp_die('Нет доступа к сервису. Обратитесь к администратору.','Доступ запрещён',['response'=>403]);
-        if ($guest) foreach ($this->publicHeaders() as $name=>$value) header($name.': '.$value);
+        if ($guest) {
+            remove_action('wp_head','print_emoji_detection_script',7);
+            foreach ($this->publicHeaders() as $name=>$value) header($name.': '.$value);
+        }
         show_admin_bar(false);
         $base=dirname(__DIR__).'/cargo-utm.php';
         wp_enqueue_style('cargo-workspace',plugins_url('assets/ui/app.css',$base),[],(string)filemtime(dirname(__DIR__).'/assets/ui/app.css'));
@@ -50,6 +53,14 @@ final class SitePolicy {
         $cards=home_url('/business-cards');
         if (rtrim($requested,'/')===$cards) return $cards;
         $host=parse_url($requested,PHP_URL_HOST);
+        $path=parse_url($requested,PHP_URL_PATH);
+        if ($user->has_cap('manage_options')) {
+            if ($requested==='') return admin_url();
+            if ($host===Config::hosts()[0] && ($path==='/wp-admin' || str_starts_with((string)$path,'/wp-admin/'))) {
+                $query=parse_url($requested,PHP_URL_QUERY);
+                return admin_url(ltrim(substr($path,strlen('/wp-admin')),'/').($query===null?'':'?'.$query));
+            }
+        }
         if ($requested==='' || $host===Config::hosts()[0] || rtrim($requested,'/')===rtrim(home_url('/'),'/')) {
             return home_url('/');
         }

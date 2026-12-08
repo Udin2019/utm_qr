@@ -43,7 +43,6 @@
     <div class="workspace">
       <header class="topbar">
         <div class="breadcrumbs"><span>Маркетинг</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg><span id="breadcrumb-current">Генератор</span></div>
-        <span class="environment"><span aria-hidden="true"></span>Тестовый стенд</span>
         <?php if (isset($config['links']['loginTarget'])): ?>
           <div class="account-actions">
             <?php if (isset($config['emailLogin'])): ?>

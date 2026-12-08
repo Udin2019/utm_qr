@@ -47,10 +47,11 @@ final class Rules {
         if (!$date || $date->format('Y-m-d') !== $value) throw new \InvalidArgumentException('Некорректная дата.');
         return $value;
     }
-    public static function utm(array $campaign, string $type, array $input, array $details, string $code): array {
+    public static function utm(array $campaign, string $type, array $input, array $details, string $code, array $dynamic=[]): array {
         $utm = ['utm_source'=>(string)($input['utm_source']??''),'utm_medium'=>(string)($input['utm_medium']??''),'utm_campaign'=>$campaign['utm_campaign'],'utm_content'=>(string)($input['utm_content']??''),'utm_term'=>(string)($input['utm_term']??''),'utm_id'=>$campaign['utm_id']];
         if ($type === 'online') {
-            self::source($utm['utm_source']); self::identifier($utm['utm_medium'],80);
+            if (!isset($dynamic['utm_source'])) self::source($utm['utm_source']);
+            if (!isset($dynamic['utm_medium'])) self::identifier($utm['utm_medium'],80);
         }
         if ($type !== 'online') {
             $place = trim((string)($input['place_slug'] ?? ''));

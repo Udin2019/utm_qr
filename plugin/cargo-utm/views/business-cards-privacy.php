@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Политика обработки персональных данных</title>
+<?php require __DIR__.'/favicon.php'; ?>
 </head>
 <body>
 <main>

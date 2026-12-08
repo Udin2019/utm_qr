@@ -15,11 +15,20 @@
   function notify(message) { const el = $('toast'); el.textContent = message; el.hidden = false; clearTimeout(state.toastTimer); state.toastTimer = setTimeout(() => { el.hidden = true; }, 3500); }
   async function api(op, payload = {}) {
     const body = new URLSearchParams({ action: config.isGuest ? 'cargo_public_generator' : 'cargo_workspace', op, nonce: config.nonce, payload: JSON.stringify(payload) });
-    const response = await fetch(config.endpoint, { method: 'POST', credentials: 'same-origin', body });
-    let json;
-    try { json = await response.json(); } catch { throw new Error('Сервер вернул неожиданный ответ. Обновите страницу и проверьте авторизацию.'); }
-    if (!response.ok || !json.success) throw new Error(json.data?.message || 'Операция недоступна. Обновите страницу и повторите.');
-    return json.data;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 35000);
+    try {
+      const response = await fetch(config.endpoint, { method: 'POST', credentials: 'same-origin', body, signal: controller.signal });
+      let json;
+      try { json = await response.json(); } catch { throw new Error('Сервер вернул неожиданный ответ. Обновите страницу и проверьте авторизацию.'); }
+      if (!response.ok || !json.success) throw new Error(json.data?.message || 'Операция недоступна. Обновите страницу и повторите.');
+      return json.data;
+    } catch (e) {
+      if (controller.signal.aborted) throw new Error('Сервер не ответил вовремя. Повторите попытку.');
+      throw e;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
   function guarded(fn) { return (...args) => { if (args[0]?.type === 'submit') args[0].preventDefault(); return Promise.resolve().then(() => fn(...args)).catch(e => error($('workspace-error'), e.message)); }; }
   async function copy(text) {
@@ -72,6 +81,38 @@
     hint.textContent = preset?.template ? `${preset.key}=${preset.template} · Площадка подставит макросы. Реальная интеграция требует проверки в рекламном кабинете.` : 'Значение метки или готовый параметр roistat=… / rs=…';
     hint.hidden = !enabled;
   }
+  function dynamicFields(reset = false) {
+    const checkbox = $('field-use_dynamic_utm');
+    if (!checkbox) return;
+    const preset = state.data.presets[$('field-preset').value];
+    const tags = preset?.dynamic_utm || {};
+    const supported = Object.keys(tags).length > 0;
+    checkbox.closest('label').hidden = !supported;
+    checkbox.disabled = !supported;
+    if (reset) checkbox.checked = supported;
+    if (!supported) checkbox.checked = false;
+    const hint = $('dynamic-utm-hint');
+    hint.hidden = !checkbox.checked;
+    hint.replaceChildren();
+    if (checkbox.checked) {
+      const meanings = {
+        campaign_id: $('field-preset').value === 'vk' ? 'ID группы объявлений' : 'ID кампании',
+        ad_id: 'ID объявления', banner_id: 'ID объявления', keyword: 'ключевую фразу',
+        search_phrase: 'поисковую фразу', adgroup_id: 'ID группы объявлений', price_model: 'модель оплаты',
+      };
+      for (const [field, macro] of Object.entries(tags)) {
+        const meaning = meanings[macro.replace(/[{}]/g, '')];
+        hint.append(node('p', `${field}: вместо ${macro} площадка подставит ${meaning || 'значение параметра'}.`));
+      }
+      hint.append(node('p', 'Для объявления используйте полную ссылку с макросами.'));
+    }
+    for (const field of ['utm_source', 'utm_medium', 'utm_content', 'utm_term']) {
+      const input = $('field-' + field);
+      const overridden = checkbox.checked && Object.hasOwn(tags, field);
+      input.closest('label').hidden = overridden;
+      input.required = !overridden && ['utm_source', 'utm_medium'].includes(field);
+    }
+  }
   function channelFields(apply = false) {
     const select = $('field-preset'); if (!select) return;
     const preset = state.data.presets[select.value];
@@ -114,9 +155,12 @@
       field('utm_medium', 'Канал · utm_medium', 'text', true, values.utm_medium || '');
       field('utm_content', 'Объявление · utm_content', 'text', false, values.utm_content || '');
       field('utm_term', 'Ключевая фраза · utm_term', 'text', false, values.utm_term || '');
+      field('use_dynamic_utm', 'Динамические значения UTM', 'checkbox', false, values.use_dynamic_utm ?? Boolean(Object.keys(state.data.presets[preset.value]?.dynamic_utm || {}).length), true);
+      const dynamicHint = node('div', undefined, 'full tracking-hint');
+      dynamicHint.id = 'dynamic-utm-hint'; fieldArea.append(dynamicHint);
       field('use_roistat', 'Добавить метку Roistat', 'checkbox', false, values.use_roistat || false, true);
       const value = field('roistat_value', 'Метка Roistat', 'text', false, values.roistat_value || '', true);
-      const hint = node('small', '', 'tracking-hint'); hint.id = 'roistat-hint'; value.closest('label').append(hint); channelFields(); trackingField();
+      const hint = node('small', '', 'tracking-hint'); hint.id = 'roistat-hint'; value.closest('label').append(hint); channelFields(); trackingField(); dynamicFields();
     }
     const note = state.carrier === 'transport' ? 'Выпускайте отдельный код на каждую машину для раздельной статистики. Считывание на ходу проверяется только в безопасном контролируемом сценарии.' : ['outdoor', 'print_media'].includes(state.carrier) ? 'До тиража проверьте SVG в макете и QR на реальном материале с iOS и Android.' : '';
     $('carrier-note').textContent = offline ? note : ''; $('carrier-note').hidden = !offline || !note;
@@ -163,20 +207,34 @@
   }
   async function save(event) {
     event.preventDefault();
-    if (state.saving || !form.reportValidity()) return;
+    if (state.saving) return;
+    const formError = $('form-error');
+    const invalid = form.querySelector('input:invalid, select:invalid');
+    const details = invalid?.closest('details');
+    if (details) details.open = true;
+    error(formError, invalid?.validationMessage);
+    if (!form.reportValidity()) return;
     if (state.current) { notify(config.isGuest ? 'QR уже сгенерирован' : 'Это размещение уже сохранено'); return; }
-    const input = payload(); state.submitted = true; state.saving = true; ++state.previewSeq; clearTimeout(state.previewTimer); error($('form-error'));
+    const input = payload(); state.submitted = true; state.saving = true; ++state.previewSeq; clearTimeout(state.previewTimer);
+    const submit = $('save-placement');
+    const label = [...submit.childNodes];
     const controls = [...form.querySelectorAll('input,select,button'), $('profile')]; const disabled = controls.map(el => el.disabled);
     controls.forEach(el => { el.disabled = true; });
+    submit.textContent = 'Генерируем QR…';
     try {
       const result = await api(config.isGuest ? 'qr' : 'issue', input);
+      if (config.isGuest && !result?.qrSvg) throw new Error('Сервер не вернул QR. Обновите страницу и повторите попытку.');
+      showLinks(result, !config.isGuest);
       state.current = result;
       if (!config.isGuest) { try { sessionStorage.removeItem(draftKey); } catch {} }
-      showLinks(result, !config.isGuest);
       notify(config.isGuest ? 'QR сгенерирован' : 'Размещение добавлено в реестр');
     }
-    catch (e) { error($('form-error'), e.message); }
-    finally { state.saving = false; controls.forEach((el, i) => { el.disabled = disabled[i]; }); }
+    catch (e) { error(formError, e.message); }
+    finally {
+      submit.replaceChildren(...label);
+      controls.forEach((el, i) => { el.disabled = disabled[i]; });
+      state.saving = false;
+    }
   }
   async function setView(view, focus = true) {
     if (config.isGuest && view !== 'generator') { showDemo(view, focus); return; }
@@ -299,6 +357,15 @@
     if (state.mode === 'offline') state.details[record.type] = { ...record.details };
     else {
       state.online = { ...record.tags, use_roistat: Boolean(record.tracking.tags && Object.keys(record.tracking.tags).length), roistat_value: Object.entries(record.tracking.tags || {}).map(([k, v]) => k + '=' + v)[0] || '', preset: '' };
+      if (record.tracking.dynamic_utm) {
+        Object.assign(state.online, record.tracking.manual_utm);
+        const code = record.tracking.preset_code;
+        if (Object.keys(state.data.presets[code]?.dynamic_utm || {}).length) {
+          state.online.preset = code;
+          state.online.use_dynamic_utm = true;
+          if (record.tracking.roistat_input) state.online.roistat_value = record.tracking.roistat_input;
+        }
+      }
     }
     state.key = newKey(); state.submitted = false; renderFields(); dirty();
   }
@@ -416,7 +483,7 @@
     for (const [type, fields] of Object.entries(state.data.visible)) {
       if (type !== 'online') state.details[type] = draftValues(draft.details?.[type], Object.fromEntries(fields.map(key => [key, key === 'moving' ? 0 : 250])));
     }
-    state.online = draftValues(draft.online, { preset: 40, utm_source: 80, utm_medium: 80, utm_content: 160, utm_term: 160, use_roistat: 0, roistat_value: 280 });
+    state.online = draftValues(draft.online, { preset: 40, utm_source: 80, utm_medium: 80, utm_content: 160, utm_term: 160, use_roistat: 0, use_dynamic_utm: 0, roistat_value: 280 });
     $('destination').value = input.url || ''; $('place-slug').value = input.place_slug || '';
     if (input.brand_id === 'corporate') {
       const common = state.data.brands.find(b => b.unit_id === null);
@@ -434,7 +501,6 @@
   }
   async function init() {
     state.data = await api('bootstrap'); fillCatalogs();
-    root.querySelector('.environment').hidden = config.production;
     const nav = root.querySelector('.navigation');
     if (config.isGuest) {
       for (const [view, title] of [['analytics', 'Переходы · UTC'], ['settings', 'Справочники']]) {
@@ -462,10 +528,11 @@
     root.querySelectorAll('[data-view]').forEach(el => el.addEventListener('click', guarded(() => setView(el.dataset.view))));
     root.querySelectorAll('.mode-tab,.carrier').forEach(el => el.addEventListener('click', () => { if (state.saving) return; rememberFields(); if (el.dataset.mode) state.mode = el.dataset.mode; if (el.dataset.carrier) state.carrier = el.dataset.carrier; renderFields(); dirty(); }));
     $('business').addEventListener('change', () => { selectUnit(); dirty(); });
-    form.addEventListener('input', event => { if (event.target === $('business')) return; rememberFields(); if (event.target.name === 'use_roistat') trackingField(); dirty(); });
+    form.addEventListener('input', event => { if (event.target === $('business')) return; rememberFields(); if (event.target.name === 'use_roistat') trackingField(); if (event.target.name === 'use_dynamic_utm') dynamicFields(); dirty(); });
     form.addEventListener('change', event => {
       if (event.target.name !== 'preset') return;
       channelFields(true);
+      dynamicFields(true);
       rememberFields(); trackingField(); dirty();
     });
     form.addEventListener('submit', save);
